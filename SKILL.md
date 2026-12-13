@@ -1,0 +1,78 @@
+---
+name: brain
+description: >
+  Self-evolving personal knowledge brain and session-loot pipeline. Recalls
+  past findings, websites, playbooks, and user corrections via SQLite FTS5
+  before work; semi-automatically captures worthy discoveries into Obsidian
+  (AI-Brain/); scans past Claude Code, Codex, and Antigravity transcripts;
+  evolves repeated lessons into rules or skills; and assesses rarity to ship
+  repos, gists, skills, or posts after secret scanning and manifest approval.
+  Use when the user says "/brain", "brain recall", "save to brain", "simpan ke
+  brain", "scan sessions", "evolve brain", "assess rarity", or "ship this".
+license: MIT
+metadata:
+  standard: agentskills.io/specification
+  version: "1.0"
+---
+
+# brain
+
+Persistent, self-evolving agent memory + public shipping pipeline. Markdown lives in Obsidian (`AI-Brain/`); fast search lives in local SQLite FTS5 (`~/.agents/cache/brain.db`).
+
+## Commands & Modes
+
+| Command | Action |
+|---|---|
+| `/brain recall <query>` | Search `brain_index.py` + `INDEX.md` before starting research or coding |
+| `/brain` or `/brain capture` | Capture valuable findings/resources/corrections from current session, sync index, stop |
+| `/brain scan [--list \| <file>]` | List or read past Claude Code / Codex / Antigravity transcripts (secrets redacted) |
+| `/brain evolve` / `/brain review` | Merge duplicates, mark `stale`, graduate `seen_count >= 2` or `high` notes to Rules/Skills |
+| `/brain assess <note>` | Research public alternatives and rate `rarity` (`common`/`rare`/`epic`) via independent rater |
+| `/brain ship <note>` | Cold-read, `secret_scan.py` (+ `gitleaks`), manifest approval → repo / gist / skill / post |
+
+## Storage Layout
+- **Vault (auto-resolved by `scripts/brain_index.py`):** `--vault` → `$BRAIN_VAULT_DIR` → `~/.agents/cache/brain-config.json` (`{"vault": "..."}`) → fallback `~/.agents/brain`.
+- **Subfolders:** `resources/` (websites, tools, repos), `playbooks/` (how-tos, fixes), `lessons/` (corrections, preferences), `decisions/` (tradeoffs), plus `INDEX.md`.
+- **Template:** [assets/note-template.md](assets/note-template.md).
+
+## Workflow
+
+### 1. Recall (Before Non-Trivial Work)
+Run before researching, debugging, or recommending tools:
+```bash
+python scripts/brain_index.py search "<keywords>" --limit 5
+```
+Read only the top relevant notes returned. Never dump the entire vault into context.
+
+### 2. Capture (Semi-Automatic)
+Follow [references/capture-rubric.md](references/capture-rubric.md):
+- **Semi-auto trigger:** When you discover a great website/tool, solve a non-obvious bug, receive a user correction, or lock a key decision, ask a 1-line prompt: *"Simpan ke Brain? (`<title>` -> `<folder>/`)"*.
+- **Dedupe first:** `python scripts/brain_index.py dedupe "<keywords>"`. Update existing note (`seen_count: +1`) instead of duplicating.
+- **Write & sync:** Save using [assets/note-template.md](assets/note-template.md) (no raw secrets/tokens), then run `python scripts/brain_index.py sync`.
+
+### 3. Scan Past Sessions
+Use [scripts/transcript.py](scripts/transcript.py) to mine older sessions:
+```bash
+python scripts/transcript.py list --limit 15
+python scripts/transcript.py read <path-to-transcript> --max-chars 24000
+```
+Extract candidates using the same capture rubric and dedupe rules.
+
+### 4. Evolve & Graduate (Hermes Loop)
+Follow [references/evolve-playbook.md](references/evolve-playbook.md):
+- Run `python scripts/brain_index.py stats` to surface `seen_count >= 2` or `usefulness: high` notes.
+- Propose promoting recurring corrections/preferences to Global/Project Rules (show diff, ask first).
+- Propose promoting repeatable workflows to a Skill via `/skill-factory`.
+- Mark outdated notes `status: stale`.
+
+### 5. Assess & Ship (Public Pipeline)
+Follow [references/ship-pipeline.md](references/ship-pipeline.md):
+1. Separate **Usefulness** from **Rarity** (`common` / `rare` / `epic`) using web search + a fresh-context subagent rater.
+2. Forge target artifact (hand off skills to `/skill-factory`; run a cold-read anti-slop pass on repos/posts).
+3. Run mandatory security check: `python scripts/secret_scan.py <folder>` (plus `gitleaks dir <folder>` if installed).
+4. Present an exact release manifest and wait for explicit user `yes` before creating repos, gists, or drafts.
+
+## Rules
+- Never publish anything or modify global rules without explicit user approval.
+- Never store or leak API keys, `.env` values, private client data, or hardcoded credentials.
+- Never invent evidence, benchmarks, or novelty claims.
