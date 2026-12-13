@@ -14,11 +14,12 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import secret_scan
 
-URL_RE = re.compile(r"https?://[^\s\"'<>)\]\\]+")
+URL_RE = re.compile(r"https?://[^\s\"'<>)\]\\`]+")
 NOISY_HOSTS = (
     "localhost",
     "127.0.0.1",
     "0.0.0.0",
+    "169.254.169.254",
     "w3.org",
     "googleapis.com",
     "gstatic.com",
@@ -29,6 +30,14 @@ NOISY_HOSTS = (
     "unpkg.com",
     "registry.npmjs.org",
     "example.com",
+    "api.github.com",
+    "raw.githubusercontent.com",
+    "pbs.twimg.com",
+    "img.shields.io",
+    "purl.org",
+    "purl.oclc.org",
+    "json-schema.org",
+    "schema.org",
 )
 NOISY_SUBSTRINGS = (
     "schemas.",
@@ -298,7 +307,10 @@ def extract_urls(
                 continue
             for m in URL_RE.finditer(line):
                 url = m.group(0).rstrip(".,;:!?")
-                if _is_noisy_url(url):
+                embed_idx = url.find("http", 8)
+                if embed_idx != -1:
+                    url = url[:embed_idx].rstrip(".,;:!?")
+                if "${" in url or _is_noisy_url(url):
                     continue
                 if url in seen_in_session:
                     continue
@@ -324,6 +336,42 @@ def extract_urls(
     results = list(agg.values())
     results.sort(key=lambda r: (int(r["count"]), str(r["latest"])), reverse=True)
     return results
+
+
+def summarize_urls(urls: list[dict[str, object]], top: int = 30) -> dict[str, object]:
+    """Aggregate extracted URLs into top external GitHub repos and non-GitHub domains."""
+    gh_repos: dict[str, int] = {}
+    domains: dict[str, dict[str, object]] = {}
+
+    for item in urls:
+        u = str(item["url"])
+        cnt = int(item["count"])
+        parsed = urlparse(u)
+        host = (parsed.hostname or "").lower()
+        if not host:
+            continue
+        if host == "github.com":
+            parts = [p for p in parsed.path.split("/") if p]
+            if len(parts) >= 2 and parts[0].lower() not in ("settings", "orgs", "features", "topics", "login", "notifications"):
+                repo_url = f"https://github.com/{parts[0]}/{parts[1].removesuffix('.git')}"
+                gh_repos[repo_url] = gh_repos.get(repo_url, 0) + cnt
+        else:
+            entry = domains.get(host)
+            if entry is None:
+                domains[host] = {"domain": host, "count": cnt, "sample_url": u}
+            else:
+                entry["count"] = int(entry["count"]) + cnt
+
+    top_repos = [
+        {"repo": k, "count": v}
+        for k, v in sorted(gh_repos.items(), key=lambda kv: kv[1], reverse=True)[:top]
+    ]
+    top_domains = sorted(domains.values(), key=lambda d: int(d["count"]), reverse=True)[:top]
+    return {
+        "total_unique_urls": len(urls),
+        "top_github_repos": top_repos,
+        "top_domains": top_domains,
+    }
 
 
 def grep_sessions(
@@ -453,6 +501,8 @@ def main(argv: list[str] | None = None) -> int:
     p_urls.add_argument("--limit", type=int, default=300)
     p_urls.add_argument("--filter", dest="filter_kw", default=None)
     p_urls.add_argument("--since-last", action="store_true")
+    p_urls.add_argument("--summary", action="store_true")
+    p_urls.add_argument("--top", type=int, default=30)
 
     p_grep = sub.add_parser("grep")
     p_grep.add_argument("query")
@@ -478,7 +528,9 @@ def main(argv: list[str] | None = None) -> int:
         print(read_transcript(args.file, max_chars=args.max_chars, chunk=args.chunk, chunk_size=args.chunk_size))
         return 0
     if args.cmd == "urls":
-        print(json.dumps(extract_urls(days=args.days, limit=args.limit, filter_kw=args.filter_kw, since_last=args.since_last), indent=2, ensure_ascii=False))
+        extracted = extract_urls(days=args.days, limit=args.limit, filter_kw=args.filter_kw, since_last=args.since_last)
+        out = summarize_urls(extracted, top=args.top) if args.summary else extracted
+        print(json.dumps(out, indent=2, ensure_ascii=False))
         return 0
     if args.cmd == "grep":
         print(json.dumps(grep_sessions(args.query, days=args.days, limit=args.limit, max_hits=args.max_hits), indent=2, ensure_ascii=False))

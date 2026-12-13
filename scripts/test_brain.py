@@ -349,6 +349,36 @@ class TestTranscript(unittest.TestCase):
             c2 = transcript.read_transcript(ag_file, chunk=2, chunk_size=600)
             self.assertIn("[CHUNK 2/", c2)
 
+    def test_url_cleanup_noise_filter_and_summary(self):
+        import transcript
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ag_dir = root / "antigravity" / "s3" / ".system_generated" / "logs"
+            ag_dir.mkdir(parents=True)
+            ag_file = ag_dir / "transcript.jsonl"
+            ag_file.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"type": "USER_INPUT", "content": "Check https://styles.refero.design` and https://a.example.orghttps://b.example.org"}),
+                        json.dumps({"type": "GENERIC", "content": "http://169.254.169.254/latest https://github.com/tobi/qmd/blob/main/README.md"}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            urls = transcript.extract_urls(roots=[root], days=30)
+            url_set = {u["url"] for u in urls}
+            self.assertIn("https://styles.refero.design", url_set)
+            self.assertIn("https://a.example.org", url_set)
+            self.assertIn("https://github.com/tobi/qmd/blob/main/README.md", url_set)
+            self.assertNotIn("http://169.254.169.254/latest", url_set)
+
+            summary = transcript.summarize_urls(urls, top=10)
+            self.assertEqual(summary["top_github_repos"][0]["repo"], "https://github.com/tobi/qmd")
+            domain_names = {d["domain"] for d in summary["top_domains"]}
+            self.assertIn("styles.refero.design", domain_names)
+
 
 class TestAgentSkillsSpec(unittest.TestCase):
     def test_skill_spec_compliance(self):

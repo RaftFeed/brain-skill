@@ -54,12 +54,13 @@ Follow [references/capture-rubric.md](references/capture-rubric.md):
 ### 3. Scan Past Sessions
 Use [scripts/transcript.py](scripts/transcript.py) to mine older sessions without missing middle-of-session references:
 ```bash
-python scripts/transcript.py urls --days 30 [--filter <keyword>]
+python scripts/transcript.py urls --days 30 --summary
+python scripts/transcript.py urls --days 30 --filter <keyword>
 python scripts/transcript.py grep "<topic>" --days 30
 python scripts/transcript.py digest --days 30 [--since-last]
 python scripts/transcript.py read <path-to-transcript> --max-chars 80000 [--chunk 1]
 ```
-Always run `urls --days 30` (and `grep` for specific projects) alongside `digest` so mid-session links and tool outputs are never missed. If any transcript was truncated or middle-cut (`[TRUNCATED ...]` / `[CHUNK ...]`), explicitly report that middle content may be missing unless read via `--chunk`. Extract candidates using the same capture rubric and dedupe rules.
+Always run `urls --days 30 --summary` (and `--filter` / `grep` for specific projects) alongside `digest` so mid-session links and tool outputs are never missed. If any transcript was truncated or middle-cut (`[TRUNCATED ...]` / `[CHUNK ...]`), explicitly report that middle content may be missing unless read via `--chunk`. Extract candidates using the same capture rubric and dedupe rules.
 
 ### 4. Evolve & Graduate (Hermes Loop)
 Follow [references/evolve-playbook.md](references/evolve-playbook.md):
