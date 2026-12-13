@@ -5,11 +5,11 @@ Notes should not rot in a graveyard. `/brain evolve` (or `/brain review`) turns 
 ## 1. Audit & Deduplicate
 1. Run `python scripts/brain_index.py sync` and `python scripts/brain_index.py stats`.
 2. Merge near-duplicate notes into one canonical note and sum their `seen_count`.
-3. Mark outdated notes (upstream bug fixed, tool replaced, superseded decision) with `status: stale` and a 1-line reason in `## Limits`. Never silently delete history.
+3. Check `retire_when` items from `brain_index.py stats`: mark outdated notes (upstream bug fixed, tool replaced, superseded decision) with `status: stale` and a 1-line reason in `## Limits`. Never silently delete history.
 
-## 2. Graduation Thresholds
+## 2. Graduation Thresholds & "Repeat Moves Up"
 A note is ready to **graduate** when any of these holds:
-- `seen_count >= 2` (same lesson, preference, or workflow came up across sessions).
+- `seen_count >= 2` (**Repeat Moves Up:** the problem recurred despite already having a note, meaning passive lookup failed — escalate to an always-loaded Rule, a Skill, or an automated test/lint check).
 - `usefulness: high` and it represents a repeatable procedure or behavioral rule.
 
 ## 3. Graduation Targets (Always Ask User Before Modifying Global Config)

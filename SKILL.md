@@ -12,7 +12,7 @@ description: >
 license: MIT
 metadata:
   standard: agentskills.io/specification
-  version: "1.0"
+  version: "2.0"
 ---
 
 # brain
@@ -39,35 +39,36 @@ Persistent, self-evolving agent memory + public shipping pipeline. Markdown live
 ## Workflow
 
 ### 1. Recall (Before Non-Trivial Work)
-Run before researching, debugging, or recommending tools:
+For fast startup context, skim `HOT_MEMORY.md` (strictly <=2 KB). For targeted recall, run:
 ```bash
-python scripts/brain_index.py search "<keywords>" --limit 5
+python scripts/brain_index.py search "<keywords>" --limit 5 [--hybrid]
 ```
-Read only the top relevant notes returned. Never dump the entire vault into context.
+Search combines FTS5 BM25, trigram substring matching (for code/port/error tokens), Ebbinghaus recency decay, `usefulness`/`seen_count` boost, folder context, and optional `qmd` RRF (`--hybrid`; check `qmd-status`). Read only the top relevant notes returned. Never dump the entire vault into context.
 
 ### 2. Capture (Semi-Automatic)
 Follow [references/capture-rubric.md](references/capture-rubric.md):
+- **Counterfactual bar & dual scan:** Only save if losing the note would cause repeat mistakes or substantial re-research; capture both *Friction* (`## What Didn't Work`) and *What Went Right*.
 - **Semi-auto trigger:** When you discover a great website/tool, solve a non-obvious bug, receive a user correction, or lock a key decision, ask a 1-line prompt: *"Simpan ke Brain? (`<title>` -> `<folder>/`)"*.
 - **Dedupe first:** `python scripts/brain_index.py dedupe "<keywords>"`. Update existing note (`seen_count: +1`) instead of duplicating.
-- **Write & sync:** Save using [assets/note-template.md](assets/note-template.md) (no raw secrets/tokens), then run `python scripts/brain_index.py sync`.
+- **Write, link & sync:** Save using [assets/note-template.md](assets/note-template.md) (no raw secrets/tokens, optional `retire_when`), run `python scripts/brain_index.py sync`, and add bidirectional links with `python scripts/brain_index.py link <note> --apply`.
 
 ### 3. Scan Past Sessions
 Use [scripts/transcript.py](scripts/transcript.py) to mine older sessions without missing middle-of-session references:
 ```bash
 python scripts/transcript.py urls --days 30 --summary
+python scripts/transcript.py friction --days 30 [--since-last]
 python scripts/transcript.py urls --days 30 --filter <keyword>
 python scripts/transcript.py grep "<topic>" --days 30
 python scripts/transcript.py digest --days 30 [--since-last]
 python scripts/transcript.py read <path-to-transcript> --max-chars 80000 [--chunk 1]
 ```
-Always run `urls --days 30 --summary` (and `--filter` / `grep` for specific projects) alongside `digest` so mid-session links and tool outputs are never missed. If any transcript was truncated or middle-cut (`[TRUNCATED ...]` / `[CHUNK ...]`), explicitly report that middle content may be missing unless read via `--chunk`. Extract candidates using the same capture rubric and dedupe rules.
+Always run `urls --days 30 --summary` and `friction --days 30` alongside `digest` so mid-session links, tool outputs, user corrections, and error clusters are never missed. If any transcript was truncated or middle-cut (`[TRUNCATED ...]` / `[CHUNK ...]`), explicitly report that middle content may be missing unless read via `--chunk`. Extract candidates using the same capture rubric and dedupe rules.
 
-### 4. Evolve & Graduate (Hermes Loop)
+### 4. Evolve & Graduate (Repeat Moves Up)
 Follow [references/evolve-playbook.md](references/evolve-playbook.md):
-- Run `python scripts/brain_index.py stats` to surface `seen_count >= 2` or `usefulness: high` notes.
-- Propose promoting recurring corrections/preferences to Global/Project Rules (show diff, ask first).
-- Propose promoting repeatable workflows to a Skill via `/skill-factory`.
-- Mark outdated notes `status: stale`.
+- Run `python scripts/brain_index.py stats` to surface `repeat_moves_up` (`seen_count >= 2`), `retire_check`, and `usefulness: high` notes.
+- **Repeat Moves Up:** When a problem recurs (`seen_count >= 2`) despite an existing note, promote it to an always-loaded Rule, Skill (`/skill-factory`), or automated check/test (show diff, ask first), then mark the note `status: graduated`.
+- Mark outdated `retire_when` notes `status: stale`.
 
 ### 5. Assess & Ship (Public Pipeline)
 Follow [references/ship-pipeline.md](references/ship-pipeline.md):

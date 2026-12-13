@@ -216,6 +216,69 @@ class TestBrainIndex(unittest.TestCase):
             self.assertEqual(meta["source"], "https://example.org/page#sec")
             self.assertEqual(meta["tags"], ["design", "oklch"])
 
+    def test_v2_trigram_ebbinghaus_hot_memory_link_and_stats(self):
+        import brain_index
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "AI-Brain"
+            db = Path(tmp) / "cache" / "brain.db"
+            brain_index.cmd_init(vault)
+            (vault / "playbooks" / "recent-port-fix.md").write_text(
+                "---\n"
+                "title: Recent Port Fix\n"
+                "type: playbook\n"
+                "tags: [cdp, windows]\n"
+                "usefulness: high\n"
+                "status: active\n"
+                "seen_count: 2\n"
+                "updated: 2026-12-13\n"
+                "retire_when: Windows fixes WinNAT range\n"
+                "---\n\n"
+                "## Summary\nUse port 19225 when E_QUOTA_4021 or 9225 fails.\n\n"
+                "## Links\n",
+                encoding="utf-8",
+            )
+            (vault / "playbooks" / "old-port-fix.md").write_text(
+                "---\n"
+                "title: Old Port Fix\n"
+                "type: playbook\n"
+                "tags: [cdp, windows]\n"
+                "usefulness: medium\n"
+                "status: active\n"
+                "seen_count: 1\n"
+                "updated: 2024-01-01\n"
+                "---\n\n"
+                "## Summary\nOld note about cdp windows port 9225.\n",
+                encoding="utf-8",
+            )
+            brain_index.cmd_sync(vault, db)
+
+            hot = (vault / "HOT_MEMORY.md").read_text(encoding="utf-8")
+            self.assertLessEqual(len(hot), brain_index.HOT_MEMORY_MAX_CHARS)
+            self.assertIn("Recent Port Fix", hot)
+
+            # Trigram substring match on QUOTA inside E_QUOTA_4021
+            tri_hits = brain_index.cmd_search(db, "QUOTA", limit=5)
+            self.assertEqual(len(tri_hits), 1)
+            self.assertEqual(tri_hits[0]["title"], "Recent Port Fix")
+            self.assertIn("folder_context", tri_hits[0])
+            self.assertIn("retention", tri_hits[0])
+
+            # Ebbinghaus decay + importance ranks recent high-usefulness note above old note
+            ranked = brain_index.cmd_search(db, "cdp windows", limit=5, hybrid=True)
+            self.assertEqual(ranked[0]["title"], "Recent Port Fix")
+            self.assertGreater(ranked[0]["retention"], ranked[1]["retention"])
+
+            # Retroactive bidirectional wikilinks
+            link_res = brain_index.cmd_link(vault, db, Path("playbooks/recent-port-fix.md"), limit=2, apply=True)
+            self.assertIn("playbooks/old-port-fix.md", link_res["related"])
+            self.assertIn("[[playbooks/old-port-fix.md]]", (vault / "playbooks" / "recent-port-fix.md").read_text(encoding="utf-8"))
+            self.assertIn("[[playbooks/recent-port-fix.md]]", (vault / "playbooks" / "old-port-fix.md").read_text(encoding="utf-8"))
+
+            stats = brain_index.cmd_stats(db)
+            self.assertEqual(len(stats["repeat_moves_up"]), 1)
+            self.assertEqual(len(stats["retire_check"]), 1)
+
 
 class TestTranscript(unittest.TestCase):
     def test_list_and_read_jsonl_with_redaction_and_truncation(self):
@@ -378,6 +441,33 @@ class TestTranscript(unittest.TestCase):
             self.assertEqual(summary["top_github_repos"][0]["repo"], "https://github.com/tobi/qmd")
             domain_names = {d["domain"] for d in summary["top_domains"]}
             self.assertIn("styles.refero.design", domain_names)
+
+    def test_detect_friction_corrections_errors_and_repeats(self):
+        import transcript
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ag_dir = root / "antigravity" / "s4" / ".system_generated" / "logs"
+            ag_dir.mkdir(parents=True)
+            ag_file = ag_dir / "transcript.jsonl"
+            ag_file.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nbukan gitu, jangan pakai FTS5 OR terus\n</USER_REQUEST>"}),
+                        json.dumps({"type": "USER_INPUT", "content": "Please run the migration script again now"}),
+                        json.dumps({"type": "USER_INPUT", "content": "Please run the migration script again now"}),
+                        json.dumps({"type": "GENERIC", "content": "Command exited with code 1\nModuleNotFoundError: No module named 'foo'"}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            fric = transcript.detect_friction(roots=[root], days=30)
+            self.assertEqual(len(fric["user_corrections"]), 1)
+            self.assertIn("bukan gitu", fric["user_corrections"][0]["snippet"])
+            self.assertEqual(len(fric["repeated_prompts"]), 1)
+            self.assertEqual(fric["repeated_prompts"][0]["count"], 2)
+            self.assertEqual(len(fric["tool_error_clusters"]), 1)
 
 
 class TestAgentSkillsSpec(unittest.TestCase):

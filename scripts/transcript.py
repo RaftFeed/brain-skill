@@ -45,6 +45,13 @@ NOISY_SUBSTRINGS = (
     "pypi.org/simple",
     "placeholder",
 )
+CORRECTION_RE = re.compile(
+    r"^(?:no\b|nope\b|nah\b|stop\b|don'?t\b|wrong\b|wait\b|bukan\b|jangan\b|salah\b|kok\b|kenapa\b|malah\b|seharusnya\b|bukannya\b)",
+    re.IGNORECASE,
+)
+ERROR_LINE_RE = re.compile(
+    r"(?:exit(?:ed with)? code [1-9]\d*|Traceback \(most recent|PermissionError:|SyntaxError:|ModuleNotFoundError:|OperationalError:|\bFAILED\b|(?<![A-Za-z])Error:)"
+)
 
 
 def default_session_roots() -> list[Path]:
@@ -417,6 +424,89 @@ def grep_sessions(
     return hits
 
 
+def _strip_user_wrapper(text: str) -> str:
+    m = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", text, re.DOTALL)
+    return m.group(1).strip() if m else text.strip()
+
+
+def detect_friction(
+    roots: list[Path] | None = None,
+    days: int = 30,
+    limit: int = 300,
+    max_hits: int = 60,
+    since_last: bool = False,
+    state_path: Path | None = None,
+) -> dict[str, object]:
+    """Deterministically detect user corrections, tool error clusters, and repeated prompts (0-token pre-pass)."""
+    sessions = list_sessions(
+        roots=roots, limit=limit, days=days, since_last=since_last, state_path=state_path
+    )
+    user_corrections: list[dict[str, object]] = []
+    tool_error_clusters: list[dict[str, object]] = []
+    repeated_prompts: list[dict[str, object]] = []
+
+    for item in sessions:
+        path = Path(str(item["path"]))
+        turns = _parse_jsonl_turns(path)
+        prompt_counts: dict[str, int] = {}
+        for t in turns:
+            if not t.startswith("[user] "):
+                continue
+            body = _strip_user_wrapper(t[7:])
+            if not body or body.startswith(("<environment_context>", "<permissions", "# AGENTS.md", "<skill>", "Message Type:")):
+                continue
+            if len(user_corrections) < max_hits and CORRECTION_RE.match(body):
+                user_corrections.append(
+                    {
+                        "path": str(path),
+                        "modified": item["modified"],
+                        "snippet": secret_scan.redact_text(body).replace("\n", " ")[:200],
+                    }
+                )
+            norm = re.sub(r"\s+", " ", body).strip()
+            if len(norm) >= 20:
+                prompt_counts[norm] = prompt_counts.get(norm, 0) + 1
+
+        for prompt, cnt in prompt_counts.items():
+            if cnt >= 2 and len(repeated_prompts) < max_hits:
+                repeated_prompts.append(
+                    {
+                        "path": str(path),
+                        "modified": item["modified"],
+                        "count": cnt,
+                        "prompt": secret_scan.redact_text(prompt)[:200],
+                    }
+                )
+
+        try:
+            err_lines: list[str] = []
+            seen_err: set[str] = set()
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                for m in ERROR_LINE_RE.finditer(line):
+                    key = line[m.start():min(len(line), m.end() + 50)].strip()
+                    if key not in seen_err:
+                        seen_err.add(key)
+                        err_lines.append(secret_scan.redact_text(key)[:160])
+            if len(err_lines) >= 2:
+                tool_error_clusters.append(
+                    {
+                        "path": str(path),
+                        "modified": item["modified"],
+                        "error_count": len(err_lines),
+                        "sample_error": err_lines[0],
+                    }
+                )
+        except OSError:
+            continue
+
+    tool_error_clusters.sort(key=lambda r: int(r["error_count"]), reverse=True)
+    return {
+        "user_corrections": user_corrections[:max_hits],
+        "tool_error_clusters": tool_error_clusters[:max_hits],
+        "repeated_prompts": repeated_prompts[:max_hits],
+    }
+
+
 def _detect_agent(path: Path) -> str:
     parts_lower = [p.lower() for p in path.parts]
     if ".codex" in parts_lower:
@@ -514,6 +604,12 @@ def main(argv: list[str] | None = None) -> int:
     p_mark.add_argument("--days", type=int, default=30)
     p_mark.add_argument("--limit", type=int, default=300)
 
+    p_fric = sub.add_parser("friction")
+    p_fric.add_argument("--days", type=int, default=30)
+    p_fric.add_argument("--limit", type=int, default=300)
+    p_fric.add_argument("--max-hits", type=int, default=60)
+    p_fric.add_argument("--since-last", action="store_true")
+
     args = parser.parse_args(argv)
     if args.cmd == "list":
         print(json.dumps(list_sessions(limit=args.limit, days=args.days, since_last=args.since_last), indent=2))
@@ -538,6 +634,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "mark-scanned":
         sp = mark_scanned(days=args.days, limit=args.limit)
         print(f"Updated scan state: {sp}")
+        return 0
+    if args.cmd == "friction":
+        print(json.dumps(detect_friction(days=args.days, limit=args.limit, max_hits=args.max_hits, since_last=args.since_last), indent=2, ensure_ascii=False))
         return 0
     return 1
 

@@ -6,6 +6,7 @@ usefulness: medium # high | medium | low | unknown
 rarity: not-assessed # not-assessed | common | rare | epic
 status: active # active | stale | graduated
 seen_count: 1
+retire_when: "" # optional: condition when this note expires (e.g. "upstream fixes X")
 source: <URL, session ID, or local context>
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
@@ -16,6 +17,9 @@ One to three concise sentences explaining what this is and why it matters.
 
 ## When to Use
 - Trigger condition or problem context where this applies.
+
+## What Didn't Work (Optional)
+- Dead ends or failed attempts worth avoiding next time.
 
 ## Evidence
 - Observed proof (test output, benchmark, user correction quote, or verified link).
