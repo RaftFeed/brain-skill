@@ -19,11 +19,11 @@ CONFIG_FILE_RE = re.compile(
     re.IGNORECASE,
 )
 RISKY_FILE_RE = re.compile(
-    r"^(\.env(\.(?!example$|sample$|template$)[^.]+)?|id_rsa|id_ed25519|id_ecdsa|credentials(\.json)?|.*\.(pem|p12|pfx|key|keystore|tfstate))$",
+    r"^(\.env(\.(?!example$|sample$|template$).+)?|id_rsa|id_ed25519|id_ecdsa|credentials(\.json)?|.*\.(pem|p12|pfx|key|keystore|tfstate))$",
     re.IGNORECASE,
 )
 CONFIG_SECRET_RE = re.compile(
-    r"\b[\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d)[\w.-]*\s*[:=]\s*(?!\$|\{\{)(?![^\s]*(?:your|xxx|example|changeme|placeholder|<))[^\s\"'#]{12,}",
+    r"(?:^|[^A-Za-z0-9])([\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d)[\w.-]*\s*[:=]\s*)(?!\$|\{\{)(?![^\s]*(?:your|xxx|example|changeme|placeholder|<))[^\s\"'#]{12,}",
     re.IGNORECASE,
 )
 
@@ -35,14 +35,18 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b")),
     ("stripe_live_key", re.compile(r"\b[rs]k_live_[A-Za-z0-9]{20,}\b")),
     ("npm_token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
-    ("bearer_token", re.compile(r"\bBearer\s+[A-Za-z0-9._-]{20,}\b")),
+    ("hf_token", re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")),
+    ("supabase_token", re.compile(r"\bsbp_[A-Za-z0-9]{20,}\b")),
+    ("gitlab_token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b")),
+    ("pypi_token", re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}\b")),
+    ("bearer_token", re.compile(r"\bBearer\s+[A-Za-z0-9._+/=-]{20,}")),
     ("private_key", re.compile(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----")),
     ("credential_url", re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@[^\s]+")),
     ("jwt_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
     (
         "generic_secret",
         re.compile(
-            r"\b(?:api[_-]?key|secret|token|passw(?:or)?d|client[_-]?secret)\b[\"']?\s*[:=]\s*[\"'][^\"'\s]{12,}[\"']",
+            r"(?:^|[^A-Za-z0-9])[\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d|client[_-]?secret)[\"']?\s*[:=]\s*[\"'][^\"'\s]{12,}[\"']",
             re.IGNORECASE,
         ),
     ),
@@ -51,24 +55,27 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 
 def redact_text(text: str) -> str:
-    """Replace sensitive tokens and credential URLs with [REDACTED:<kind>]."""
+    """Replace sensitive tokens, credential URLs, and unquoted key/secret assignments."""
     out = text
     for kind, pattern in SECRET_PATTERNS:
         if kind == "hardcoded_home_path":
             continue
         out = pattern.sub(f"[REDACTED:{kind}]", out)
+    out = CONFIG_SECRET_RE.sub(r"\1[REDACTED:config_secret]", out)
     return out
 
 
 def scan_path(target: Path) -> list[dict[str, object]]:
     """Scan a file or directory for secrets, risky files, and hardcoded home paths."""
     findings: list[dict[str, object]] = []
+    is_dir = target.is_dir()
     files = [target] if target.is_file() else sorted(target.rglob("*"))
 
     for path in files:
         if path.is_symlink():
             continue
-        if any(part in TEXT_SKIP_DIRS for part in path.parts):
+        rel_parts = path.relative_to(target).parts if is_dir else (path.name,)
+        if any(part in TEXT_SKIP_DIRS for part in rel_parts):
             continue
         if path.is_dir():
             continue

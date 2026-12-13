@@ -1,19 +1,19 @@
 # brain
 
-Self-evolving personal knowledge brain and session-loot pipeline for AI coding agents (`agentskills.io` compliant).
+Self-evolving personal knowledge brain and session-loot pipeline for AI coding agents (`agentskills.io` compliant, v2.1).
 
 Most session learnings die in chat logs. `brain` closes the loop:
 
-1. **Recall (`/brain recall <query>`)** — Search your local Markdown vault via SQLite FTS5 *before* starting research or debugging.
-2. **Capture (`/brain` / semi-auto)** — Save high-signal websites, tools, playbooks, user corrections, and architecture decisions with evidence and automatic deduplication.
-3. **Scan (`/brain scan`)** — Parse past Claude Code, Codex, and Antigravity `.jsonl` transcripts with automatic secret redaction.
-4. **Evolve (`/brain evolve`)** — Merge duplicates, mark stale notes, and graduate repeated lessons (`seen_count >= 2` or `high`) into permanent rules or skills.
+1. **Recall (`/brain recall <query>`)** — Skim `HOT_MEMORY.md` (<=2 KB startup snapshot) or query SQLite FTS5 + trigram substring matching + Ebbinghaus recency decay + optional `@tobilu/qmd` RRF hybrid search (`--hybrid`).
+2. **Capture (`/brain` / semi-auto)** — Apply the counterfactual durable bar, scan both Friction (`## What Didn't Work`) and What Went Right, save with `retire_when` + automatic deduplication, and add bidirectional `[[wikilinks]]` via `brain_index.py link --apply`.
+3. **Scan (`/brain scan`)** — Mine past Claude Code, Codex, and Antigravity `.jsonl` transcripts with 0-token `urls --summary`, `friction` (EN+ID user corrections, tool error clusters, repeated prompts), `grep`, and `--chunk` reading with secret redaction.
+4. **Evolve (`/brain evolve`)** — Merge duplicates, retire expired `retire_when` notes, and escalate recurring problems (**Repeat Moves Up**) into permanent rules, skills, or automated test/lint checks.
 5. **Assess & Ship (`/brain assess`, `/brain ship`)** — Rate **Usefulness** separately from **Rarity** (via web existence checks + independent subagent rater), run a cold-read anti-slop pass, scan for secrets, and publish only after explicit manifest approval.
 
 ## Requirements
 
 - Python 3.12+ (pure standard library — zero external pip dependencies)
-- Optional: `gh` CLI (for repo/gist shipping), `gitleaks` (extra git-history secret scan)
+- Optional: `@tobilu/qmd` (`--hybrid` semantic RRF), `gh` CLI (repo/gist shipping), `gitleaks` (git-history secret scan)
 
 ## Install
 
@@ -39,12 +39,13 @@ To use an Obsidian vault folder (e.g. `MyVault/AI-Brain`), either set `BRAIN_VAU
 
 ## How It Compares
 
-`brain` combines ideas from several open-source tools (none of which cover the full loop alone):
+`brain` combines ideas from several open-source tools and memory papers:
 
-- [`thedotmack/claude-mem`](https://github.com/thedotmack/claude-mem) — automatic background capture & context injection.
-- [`EveryInc/compound-engineering-plugin`](https://github.com/EveryInc/compound-engineering-plugin) — disciplined `docs/solutions/` compounding inside a repo.
+- [`thedotmack/claude-mem`](https://github.com/thedotmack/claude-mem) — automatic background capture & progressive context injection.
+- [`EveryInc/compound-engineering-plugin`](https://github.com/EveryInc/compound-engineering-plugin) — counterfactual durable bar, `retire_when`, and Repeat Moves Up.
+- [`lufox-digital/retro-skill`](https://github.com/lufox-digital/retro-skill) — deterministic mechanical friction detector & dual friction/wins scan.
 - [`hamgarian/loot-skill`](https://github.com/hamgarian/loot-skill) — past-transcript scanning, separate Usefulness/Rarity rating, secret scan, and gated public shipping.
-- [`NousResearch/hermes-agent`](https://github.com/NousResearch/hermes-agent) — self-evolving memory loop.
+- [`NousResearch/hermes-agent`](https://github.com/NousResearch/hermes-agent) & [`tobi/qmd`](https://github.com/tobi/qmd) — bounded `HOT_MEMORY.md`, trigram FTS5, and optional local RRF hybrid search.
 
 ## License
 

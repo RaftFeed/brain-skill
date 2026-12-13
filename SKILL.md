@@ -12,7 +12,7 @@ description: >
 license: MIT
 metadata:
   standard: agentskills.io/specification
-  version: "2.0"
+  version: "2.1"
 ---
 
 # brain
@@ -23,7 +23,7 @@ Persistent, self-evolving agent memory + public shipping pipeline. Markdown live
 
 | Command | Action |
 |---|---|
-| `/brain recall <query>` | Search `brain_index.py` + `INDEX.md` before starting research or coding |
+| `/brain recall <query>` | Search `HOT_MEMORY.md` + `brain_index.py` + `INDEX.md` before starting research or coding |
 | `/brain` or `/brain capture` | Capture valuable findings/resources/corrections from current session, sync index, stop |
 | `/brain capture "<topic>"` | Focused capture of a single topic or URL from the current session |
 | `/brain scan [--list \| <file>]` | List, extract URLs, grep, or read past Claude / Codex / Antigravity transcripts |
@@ -33,7 +33,7 @@ Persistent, self-evolving agent memory + public shipping pipeline. Markdown live
 
 ## Storage Layout
 - **Vault (auto-resolved by `scripts/brain_index.py`):** `--vault` → `$BRAIN_VAULT_DIR` → `~/.agents/cache/brain-config.json` (`{"vault": "..."}`) → fallback `~/.agents/brain`.
-- **Subfolders:** `resources/` (websites, tools, repos), `playbooks/` (how-tos, fixes), `lessons/` (corrections, preferences), `decisions/` (tradeoffs), plus `INDEX.md`.
+- **Subfolders:** `resources/` (websites, tools, repos), `playbooks/` (how-tos, fixes), `lessons/` (corrections, preferences), `decisions/` (tradeoffs), plus `HOT_MEMORY.md` (<=2 KB startup snapshot) and `INDEX.md`.
 - **Template:** [assets/note-template.md](assets/note-template.md).
 
 ## Workflow

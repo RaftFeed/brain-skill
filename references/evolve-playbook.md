@@ -18,4 +18,6 @@ A note is ready to **graduate** when any of these holds:
   - Show the exact 1–3 line rule diff and wait for confirmation.
 - **Repeatable Multi-Step Procedure** (`playbooks/`, `resources/`):
   - Propose turning it into a dedicated Agent Skill (or updating an existing skill) by handing the note's evidence and workflow to `/skill-factory`.
-- After graduation, update the source note's frontmatter to `status: graduated` and link the target rule or skill under `## Links`.
+- **Automated Test / Lint Check** (recurring code/config regression):
+  - Propose adding a deterministic unit test, pre-commit hook, or linter rule inside the target repository so future runs catch the bug automatically without memory lookup.
+- After graduation, update the source note's frontmatter to `status: graduated` and link the target rule, skill, or check under `## Links`.

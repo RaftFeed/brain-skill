@@ -109,6 +109,28 @@ class TestSecretScan(unittest.TestCase):
             self.assertIn("config_secret", kinds)
             self.assertIn("risky_file", kinds)
 
+    def test_underscore_secrets_multidot_env_and_unquoted_redaction(self):
+        import secret_scan
+
+        db_pw = "SuperSecretPassword1234"
+        hf_tok = "hf_" + "A1b2C3d4E5f6G7h8I9j0K1l2"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".env.production.local").write_text("FOO=bar\n", encoding="utf-8")
+            (root / "app.py").write_text(
+                f'DB_PASSWORD = "{db_pw}"\nHF = "{hf_tok}"\n',
+                encoding="utf-8",
+            )
+            findings = secret_scan.scan_path(root)
+            kinds = {f["kind"] for f in findings}
+            self.assertIn("env_file", kinds)
+            self.assertIn("generic_secret", kinds)
+            self.assertIn("hf_token", kinds)
+
+            red = secret_scan.redact_text(f'DB_PASSWORD = "{db_pw}" and api_key=rawunquotedsecret123456')
+            self.assertNotIn(db_pw, red)
+            self.assertNotIn("rawunquotedsecret123456", red)
+
 
 class TestBrainIndex(unittest.TestCase):
     def test_init_sync_search_dedupe_stats(self):
@@ -253,9 +275,9 @@ class TestBrainIndex(unittest.TestCase):
             )
             brain_index.cmd_sync(vault, db)
 
-            hot = (vault / "HOT_MEMORY.md").read_text(encoding="utf-8")
-            self.assertLessEqual(len(hot), brain_index.HOT_MEMORY_MAX_CHARS)
-            self.assertIn("Recent Port Fix", hot)
+            hot = (vault / "HOT_MEMORY.md").read_bytes()
+            self.assertLessEqual(len(hot), brain_index.HOT_MEMORY_MAX_BYTES)
+            self.assertIn(b"Recent Port Fix", hot)
 
             # Trigram substring match on QUOTA inside E_QUOTA_4021
             tri_hits = brain_index.cmd_search(db, "QUOTA", limit=5)
@@ -278,6 +300,89 @@ class TestBrainIndex(unittest.TestCase):
             stats = brain_index.cmd_stats(db)
             self.assertEqual(len(stats["repeat_moves_up"]), 1)
             self.assertEqual(len(stats["retire_check"]), 1)
+
+    def test_v21_regressions_bm25_template_link_qmd_legacy_and_hot_bytes(self):
+        import sqlite3
+        from unittest import mock
+        import brain_index
+
+        # 1. note-template.md retire_when must parse as empty string
+        tmpl_meta, _ = brain_index.parse_frontmatter(
+            (SKILL_DIR / "assets" / "note-template.md").read_text(encoding="utf-8")
+        )
+        self.assertEqual(tmpl_meta.get("retire_when"), "")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "AI-Brain"
+            db = Path(tmp) / "cache" / "brain.db"
+            brain_index.cmd_init(vault)
+
+            # 2. Isolated BM25 monotonicity (same date, same usefulness, same seen_count)
+            (vault / "playbooks" / "strong.md").write_text(
+                "---\ntitle: Redstring Broadsheet Layout\ntype: playbook\ntags: [redstring]\n"
+                "usefulness: medium\nstatus: active\nupdated: 2026-12-13\n---\n\n"
+                "## Summary\nRedstring broadsheet redstring layout guide.\n\n## Links\n\n## Appendix\nupdated: 2020-01-01\n",
+                encoding="utf-8",
+            )
+            (vault / "playbooks" / "weak.md").write_text(
+                "---\ntitle: General Guide\ntype: playbook\ntags: [redstring, css, typography]\n"
+                "usefulness: medium\nstatus: active\nupdated: 2026-12-13\n---\n\n"
+                "## Summary\nLong unrelated intro " + ("word " * 120) + "redstring.\n",
+                encoding="utf-8",
+            )
+            # Same basename in lessons/ to test no basename collision in QMD
+            (vault / "lessons" / "strong.md").write_text(
+                "---\ntitle: Lesson Strong\ntype: lesson\ntags: [other]\nusefulness: high\nstatus: active\nupdated: 2026-12-13\n---\n\n"
+                "## Summary\nUnrelated lesson.\n",
+                encoding="utf-8",
+            )
+            # 25 extra long Unicode notes to test HOT_MEMORY <= 2048 bytes on disk
+            for i in range(25):
+                (vault / "resources" / f"extra-{i}.md").write_text(
+                    f"---\ntitle: Extra Resource {i} — Unicode Title {'X' * 60}\ntype: resource\n"
+                    "usefulness: low\nstatus: active\nupdated: 2026-12-13\n---\n\n"
+                    f"## Summary\nExtra summary {i} — {'Y' * 90}.\n",
+                    encoding="utf-8",
+                )
+            brain_index.cmd_sync(vault, db)
+
+            hot_bytes = (vault / "HOT_MEMORY.md").read_bytes()
+            self.assertLessEqual(len(hot_bytes), brain_index.HOT_MEMORY_MAX_BYTES)
+            self.assertNotIn(b"\r\n", hot_bytes)
+
+            bm_hits = brain_index.cmd_search(db, "redstring", note_type="playbook", limit=5)
+            self.assertEqual(bm_hits[0]["title"], "Redstring Broadsheet Layout")
+
+            # 3. cmd_link with partial tag overlap + mid-file ## Links + frontmatter-only updated:
+            link_res = brain_index.cmd_link(vault, db, Path("playbooks/weak.md"), limit=2, apply=True)
+            self.assertIn("playbooks/strong.md", link_res["related"])
+            strong_txt = (vault / "playbooks" / "strong.md").read_text(encoding="utf-8")
+            self.assertIn("- [[playbooks/weak.md]]\n\n## Appendix", strong_txt)
+            self.assertIn("updated: 2020-01-01", strong_txt)
+
+            # 4. QMD hybrid respects --type and matches relative path without basename collision
+            with mock.patch.object(
+                brain_index,
+                "_qmd_query",
+                return_value=["qmd://ai-brain/lessons/strong.md", "qmd://ai-brain/playbooks/strong.md"],
+            ):
+                hyb = brain_index.cmd_search(db, "redstring", note_type="playbook", limit=5, hybrid=True)
+                self.assertTrue(all(h["type"] == "playbook" for h in hyb))
+                self.assertEqual(hyb[0]["title"], "Redstring Broadsheet Layout")
+
+            # 5. Legacy v1 DB read-only query does not wipe rows
+            legacy_db = Path(tmp) / "cache" / "legacy.db"
+            lconn = sqlite3.connect(str(legacy_db))
+            lconn.execute(
+                "CREATE VIRTUAL TABLE notes_fts USING fts5(path UNINDEXED, title, type, tags, usefulness, rarity, status, seen_count UNINDEXED, body)"
+            )
+            lconn.execute(
+                "INSERT INTO notes_fts VALUES ('x.md', 'Legacy Note', 'lesson', 'sql', 'high', 'common', 'active', 1, 'Legacy sql fix')"
+            )
+            lconn.commit()
+            lconn.close()
+            self.assertEqual(len(brain_index.cmd_search(legacy_db, "sql", limit=5)), 1)
+            self.assertEqual(brain_index.cmd_stats(legacy_db)["total"], 1)
 
 
 class TestTranscript(unittest.TestCase):
@@ -468,6 +573,28 @@ class TestTranscript(unittest.TestCase):
             self.assertEqual(len(fric["repeated_prompts"]), 1)
             self.assertEqual(fric["repeated_prompts"][0]["count"], 2)
             self.assertEqual(len(fric["tool_error_clusters"]), 1)
+
+    def test_friction_repeats_identical_crashes_and_ignores_assistant_prose(self):
+        import transcript
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ag_dir = root / "antigravity" / "s5" / ".system_generated" / "logs"
+            ag_dir.mkdir(parents=True)
+            ag_file = ag_dir / "transcript.jsonl"
+            lines = [
+                json.dumps({"type": "USER_INPUT", "content": "No problem, please check logs"}),
+                json.dumps({"type": "PLANNER_RESPONSE", "content": "In Python, catch PermissionError: and SyntaxError: cleanly."}),
+            ] + [
+                json.dumps({"type": "GENERIC", "content": "ValueError: bad column\nTypeError: expected int"})
+                for _ in range(3)
+            ]
+            ag_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            fric = transcript.detect_friction(roots=[root], days=30)
+            self.assertEqual(len(fric["user_corrections"]), 0)
+            self.assertEqual(len(fric["tool_error_clusters"]), 1)
+            self.assertEqual(fric["tool_error_clusters"][0]["error_count"], 6)
 
 
 class TestAgentSkillsSpec(unittest.TestCase):

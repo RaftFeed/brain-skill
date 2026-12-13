@@ -46,11 +46,22 @@ NOISY_SUBSTRINGS = (
     "placeholder",
 )
 CORRECTION_RE = re.compile(
-    r"^(?:no\b|nope\b|nah\b|stop\b|don'?t\b|wrong\b|wait\b|bukan\b|jangan\b|salah\b|kok\b|kenapa\b|malah\b|seharusnya\b|bukannya\b)",
+    r"^(?:"
+    r"no(?!\s+(?:problem|worries))\b|nope\b|nah\b|stop\b|don'?t(?!\s+forget)\b|"
+    r"wrong\b|actually\s+wrong\b|wait(?!\s+a\s+(?:sec|moment|minute))\b|"
+    r"(?:eh\s+)?bukan\b|jangan\b|salah\b|ga[k]?\s+gitu\b|malah\b|seharusnya\b|bukannya\b|"
+    r"kenapa\b(?=.*\b(?:salah|gagal|gak|tidak|hilang|kelewat|error|kok)\b)"
+    r")",
     re.IGNORECASE,
 )
 ERROR_LINE_RE = re.compile(
-    r"(?:exit(?:ed with)? code [1-9]\d*|Traceback \(most recent|PermissionError:|SyntaxError:|ModuleNotFoundError:|OperationalError:|\bFAILED\b|(?<![A-Za-z])Error:)"
+    r"(?:"
+    r"exit(?:ed with)? code [1-9]\d*|"
+    r"Traceback \(most recent|"
+    r"(?:Type|Value|Key|Attribute|Runtime|FileNotFound|Import|ModuleNotFound|Permission|Syntax|Operational|Reference|Assertion|Timeout|Connection)Error:|"
+    r"\bFAILED\b|"
+    r"(?<![A-Za-z])Error:"
+    r")"
 )
 
 
@@ -189,6 +200,8 @@ def _parse_jsonl_turns(path: Path) -> list[str]:
             continue
         # Claude Code / generic format
         else:
+            if obj.get("isMeta"):
+                continue
             msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
             if obj.get("isCompactSummary"):
                 role = "summary"
@@ -426,7 +439,40 @@ def grep_sessions(
 
 def _strip_user_wrapper(text: str) -> str:
     m = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", text, re.DOTALL)
-    return m.group(1).strip() if m else text.strip()
+    out = m.group(1) if m else text
+    out = re.sub(r"<(?:ide_opened_file|system-reminder)>.*?</(?:ide_opened_file|system-reminder)>", "", out, flags=re.DOTALL)
+    return out.strip()
+
+
+def _extract_tool_output_text(raw_line: str) -> str:
+    raw_line = raw_line.strip()
+    if not raw_line:
+        return ""
+    try:
+        obj = json.loads(raw_line)
+    except json.JSONDecodeError:
+        return raw_line
+    if not isinstance(obj, dict):
+        return ""
+    otype = obj.get("type")
+    if otype in ("GENERIC", "ERROR_MESSAGE"):
+        return _extract_text(obj.get("content") or obj.get("text") or "")
+    if otype == "response_item" and isinstance(obj.get("payload"), dict):
+        payload = obj["payload"]
+        if payload.get("type") in ("function_call_output", "custom_tool_call_output"):
+            return str(payload.get("output") or "")
+        return ""
+    if otype == "user":
+        msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
+        content = msg.get("content")
+        if isinstance(content, list):
+            parts = [
+                _extract_text(p.get("content") or "")
+                for p in content
+                if isinstance(p, dict) and p.get("type") == "tool_result"
+            ]
+            return "\n".join(parts)
+    return ""
 
 
 def detect_friction(
@@ -447,8 +493,11 @@ def detect_friction(
 
     for item in sessions:
         path = Path(str(item["path"]))
-        turns = _parse_jsonl_turns(path)
-        prompt_counts: dict[str, int] = {}
+        try:
+            turns = _parse_jsonl_turns(path)
+        except OSError:
+            continue
+        prompt_counts: dict[str, tuple[int, str]] = {}
         for t in turns:
             if not t.startswith("[user] "):
                 continue
@@ -465,35 +514,48 @@ def detect_friction(
                 )
             norm = re.sub(r"\s+", " ", body).strip()
             if len(norm) >= 20:
-                prompt_counts[norm] = prompt_counts.get(norm, 0) + 1
+                key_norm = norm.lower()
+                prev_cnt, orig = prompt_counts.get(key_norm, (0, norm))
+                prompt_counts[key_norm] = (prev_cnt + 1, orig)
 
-        for prompt, cnt in prompt_counts.items():
+        for _, (cnt, orig) in prompt_counts.items():
             if cnt >= 2 and len(repeated_prompts) < max_hits:
                 repeated_prompts.append(
                     {
                         "path": str(path),
                         "modified": item["modified"],
                         "count": cnt,
-                        "prompt": secret_scan.redact_text(prompt)[:200],
+                        "prompt": secret_scan.redact_text(orig)[:200],
                     }
                 )
 
         try:
-            err_lines: list[str] = []
+            total_errors = 0
+            sample_errors: list[str] = []
             seen_err: set[str] = set()
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-                for m in ERROR_LINE_RE.finditer(line):
-                    key = line[m.start():min(len(line), m.end() + 50)].strip()
-                    if key not in seen_err:
-                        seen_err.add(key)
-                        err_lines.append(secret_scan.redact_text(key)[:160])
-            if len(err_lines) >= 2:
+            for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                tool_text = _extract_tool_output_text(raw_line)
+                if not tool_text:
+                    continue
+                for sub_line in tool_text.splitlines():
+                    if "except " in sub_line:
+                        continue
+                    for m in ERROR_LINE_RE.finditer(sub_line):
+                        total_errors += 1
+                        snippet = secret_scan.redact_text(
+                            sub_line[m.start():min(len(sub_line), m.end() + 60)].strip()
+                        )[:160]
+                        if snippet and snippet not in seen_err and len(sample_errors) < 3:
+                            seen_err.add(snippet)
+                            sample_errors.append(snippet)
+            if total_errors >= 2:
                 tool_error_clusters.append(
                     {
                         "path": str(path),
                         "modified": item["modified"],
-                        "error_count": len(err_lines),
-                        "sample_error": err_lines[0],
+                        "error_count": total_errors,
+                        "sample_error": sample_errors[0] if sample_errors else "",
+                        "sample_errors": sample_errors,
                     }
                 )
         except OSError:
@@ -567,7 +629,7 @@ def mark_scanned(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="List, digest, grep, extract URLs, and read AI agent transcripts.")
+    parser = argparse.ArgumentParser(description="List, digest, grep, extract URLs, detect friction, and read AI agent transcripts.")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_list = sub.add_parser("list")
