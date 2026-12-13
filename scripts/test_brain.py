@@ -59,6 +59,8 @@ class TestSecretScan(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(res_bad.returncode, 1)
+            self.assertNotIn(gh_tok, res_bad.stdout)
+            self.assertNotIn(aws_key, res_bad.stdout)
 
             clean_dir = root / "clean"
             clean_dir.mkdir()
@@ -77,6 +79,35 @@ class TestSecretScan(unittest.TestCase):
         out = secret_scan.redact_text(f"use key {sk_tok} here")
         self.assertNotIn(sk_tok, out)
         self.assertIn("[REDACTED", out)
+
+    def test_extended_secret_patterns_and_risky_files(self):
+        import secret_scan
+
+        slack_tok = "xoxb-" + "1234567890-abcdef123456"
+        stripe_tok = "sk_live_" + "1234567890abcdefghij1234"
+        bearer_tok = "Bearer " + "AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config.yaml"
+            cfg.write_text(
+                "\n".join(
+                    [
+                        f"slack: {slack_tok}",
+                        f"stripe: {stripe_tok}",
+                        f"auth: {bearer_tok}",
+                        "api_key: supersecretvalue12345",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (root / "id_rsa").write_text("dummy key material\n", encoding="utf-8")
+            findings = secret_scan.scan_path(root)
+            kinds = {f["kind"] for f in findings}
+            self.assertIn("slack_token", kinds)
+            self.assertIn("stripe_live_key", kinds)
+            self.assertIn("bearer_token", kinds)
+            self.assertIn("config_secret", kinds)
+            self.assertIn("risky_file", kinds)
 
 
 class TestBrainIndex(unittest.TestCase):
@@ -142,6 +173,49 @@ class TestBrainIndex(unittest.TestCase):
             grad_titles = [g["title"] for g in stats["graduation_candidates"]]
             self.assertIn("SQLite FTS5 Punctuation Sanitizer", grad_titles)
 
+    def test_yaml_block_list_comments_and_and_first_search(self):
+        import brain_index
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "AI-Brain"
+            db = Path(tmp) / "cache" / "brain.db"
+            brain_index.cmd_init(vault)
+            (vault / "resources" / "a.md").write_text(
+                "---\n"
+                "title: Alpha Guide # inline comment\n"
+                "type: resource\n"
+                "tags:\n"
+                "  - design\n"
+                "  - oklch\n"
+                "source: https://example.org/page#sec\n"
+                "status: active\n"
+                "---\n\n"
+                "## Summary\nAlpha guide on oklch colors.\n",
+                encoding="utf-8",
+            )
+            (vault / "resources" / "b.md").write_text(
+                "---\n"
+                "title: Beta Guide\n"
+                "type: resource\n"
+                "tags: [design]\n"
+                "status: active\n"
+                "---\n\n"
+                "## Summary\nBeta design only.\n",
+                encoding="utf-8",
+            )
+            brain_index.cmd_sync(vault, db)
+            # AND-first should narrow to Alpha only
+            and_hits = brain_index.cmd_search(db, "design oklch", limit=5)
+            self.assertEqual(len(and_hits), 1)
+            self.assertEqual(and_hits[0]["title"], "Alpha Guide")
+            # OR fallback when AND has 0 matches
+            or_hits = brain_index.cmd_search(db, "oklch beta", limit=5)
+            self.assertEqual(len(or_hits), 2)
+            # URL fragment preserved while inline comment stripped
+            meta, _ = brain_index.parse_frontmatter((vault / "resources" / "a.md").read_text(encoding="utf-8"))
+            self.assertEqual(meta["source"], "https://example.org/page#sec")
+            self.assertEqual(meta["tags"], ["design", "oklch"])
+
 
 class TestTranscript(unittest.TestCase):
     def test_list_and_read_jsonl_with_redaction_and_truncation(self):
@@ -176,6 +250,104 @@ class TestTranscript(unittest.TestCase):
             self.assertIn("[REDACTED", out)
             self.assertIn("[TRUNCATED", out)
             self.assertIn("How do I fix X?", out)
+
+    def test_codex_antigravity_chunks_and_days_filter(self):
+        import time
+        import transcript
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Chunked file should be skipped
+            chunk_dir = root / "antigravity" / "s1" / ".system_generated" / "logs" / "chunks" / "transcript"
+            chunk_dir.mkdir(parents=True)
+            (chunk_dir / "00000000.jsonl").write_text("{}\n", encoding="utf-8")
+
+            # Antigravity real transcript
+            ag_file = root / "antigravity" / "s1" / ".system_generated" / "logs" / "transcript.jsonl"
+            ag_file.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"type": "SYSTEM_MESSAGE", "content": "ignore system"}),
+                        json.dumps({"type": "USER_INPUT", "content": "Build brain skill"}),
+                        json.dumps({"type": "PLANNER_RESPONSE", "content": "Done building brain skill."}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            # Codex real transcript (old mtime > 40 days)
+            codex_dir = root / ".codex" / "sessions"
+            codex_dir.mkdir(parents=True)
+            cx_file = codex_dir / "rollout-old.jsonl"
+            cx_file.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"type": "response_item", "payload": {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "dev prompt"}]}}),
+                        json.dumps({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Fix SQLite bug"}]}}),
+                        json.dumps({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Sanitize FTS5 query."}]}}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            old_ts = time.time() - 40 * 86400
+            os.utime(cx_file, (old_ts, old_ts))
+
+            recent = transcript.list_sessions(roots=[root], limit=10, days=30)
+            self.assertEqual(len(recent), 1)
+            self.assertEqual(Path(recent[0]["path"]).name, "transcript.jsonl")
+
+            ag_out = transcript.read_transcript(ag_file)
+            self.assertNotIn("ignore system", ag_out)
+            self.assertIn("[user] Build brain skill", ag_out)
+            self.assertIn("[assistant] Done building brain skill.", ag_out)
+
+            cx_out = transcript.read_transcript(cx_file)
+            self.assertNotIn("dev prompt", cx_out)
+            self.assertIn("[user] Fix SQLite bug", cx_out)
+            self.assertIn("[assistant] Sanitize FTS5 query.", cx_out)
+
+            dig = transcript.digest_sessions(roots=[root], days=60, limit=10)
+            self.assertEqual(len(dig), 2)
+
+    def test_extract_urls_grep_and_chunk_read(self):
+        import transcript
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ag_dir = root / "antigravity" / "s2" / ".system_generated" / "logs"
+            ag_dir.mkdir(parents=True)
+            ag_file = ag_dir / "transcript.jsonl"
+            middle_pad = " filler " * 300
+            ag_file.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"type": "USER_INPUT", "content": "Build redstring landing page"}),
+                        json.dumps({"type": "GENERIC", "content": "tool output https://typewolf.com/guides and http://localhost:3000"}),
+                        json.dumps({"type": "PLANNER_RESPONSE", "content": f"Check https://www.awwwards.com/sites/redstring {middle_pad} end."}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            # Swarm board.jsonl must be ignored
+            swarm_dir = root / "antigravity" / "s2" / ".system_generated" / "swarm"
+            swarm_dir.mkdir(parents=True)
+            (swarm_dir / "board.jsonl").write_text(json.dumps({"type": "USER_INPUT", "content": "https://ignored-swarm.example.org"}) + "\n", encoding="utf-8")
+
+            urls = transcript.extract_urls(roots=[root], days=30, filter_kw="redstring")
+            url_set = {u["url"] for u in urls}
+            self.assertIn("https://typewolf.com/guides", url_set)
+            self.assertIn("https://www.awwwards.com/sites/redstring", url_set)
+            self.assertNotIn("http://localhost:3000", url_set)
+            self.assertNotIn("https://ignored-swarm.example.org", url_set)
+
+            greps = transcript.grep_sessions("redstring", roots=[root], days=30)
+            self.assertGreaterEqual(len(greps), 1)
+
+            c2 = transcript.read_transcript(ag_file, chunk=2, chunk_size=600)
+            self.assertIn("[CHUNK 2/", c2)
 
 
 class TestAgentSkillsSpec(unittest.TestCase):

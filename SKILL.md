@@ -25,7 +25,8 @@ Persistent, self-evolving agent memory + public shipping pipeline. Markdown live
 |---|---|
 | `/brain recall <query>` | Search `brain_index.py` + `INDEX.md` before starting research or coding |
 | `/brain` or `/brain capture` | Capture valuable findings/resources/corrections from current session, sync index, stop |
-| `/brain scan [--list \| <file>]` | List or read past Claude Code / Codex / Antigravity transcripts (secrets redacted) |
+| `/brain capture "<topic>"` | Focused capture of a single topic or URL from the current session |
+| `/brain scan [--list \| <file>]` | List, extract URLs, grep, or read past Claude / Codex / Antigravity transcripts |
 | `/brain evolve` / `/brain review` | Merge duplicates, mark `stale`, graduate `seen_count >= 2` or `high` notes to Rules/Skills |
 | `/brain assess <note>` | Research public alternatives and rate `rarity` (`common`/`rare`/`epic`) via independent rater |
 | `/brain ship <note>` | Cold-read, `secret_scan.py` (+ `gitleaks`), manifest approval → repo / gist / skill / post |
@@ -51,12 +52,14 @@ Follow [references/capture-rubric.md](references/capture-rubric.md):
 - **Write & sync:** Save using [assets/note-template.md](assets/note-template.md) (no raw secrets/tokens), then run `python scripts/brain_index.py sync`.
 
 ### 3. Scan Past Sessions
-Use [scripts/transcript.py](scripts/transcript.py) to mine older sessions:
+Use [scripts/transcript.py](scripts/transcript.py) to mine older sessions without missing middle-of-session references:
 ```bash
-python scripts/transcript.py list --limit 15
-python scripts/transcript.py read <path-to-transcript> --max-chars 24000
+python scripts/transcript.py urls --days 30 [--filter <keyword>]
+python scripts/transcript.py grep "<topic>" --days 30
+python scripts/transcript.py digest --days 30 [--since-last]
+python scripts/transcript.py read <path-to-transcript> --max-chars 80000 [--chunk 1]
 ```
-Extract candidates using the same capture rubric and dedupe rules.
+Always run `urls --days 30` (and `grep` for specific projects) alongside `digest` so mid-session links and tool outputs are never missed. If any transcript was truncated or middle-cut (`[TRUNCATED ...]` / `[CHUNK ...]`), explicitly report that middle content may be missing unless read via `--chunk`. Extract candidates using the same capture rubric and dedupe rules.
 
 ### 4. Evolve & Graduate (Hermes Loop)
 Follow [references/evolve-playbook.md](references/evolve-playbook.md):

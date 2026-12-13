@@ -36,19 +36,39 @@ def default_db_path() -> Path:
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, object], str]:
-    """Parse simple YAML frontmatter without external dependencies."""
+    """Parse simple YAML frontmatter (inline lists, block lists, and inline comments) without external dependencies."""
     m = re.match(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", text, re.DOTALL)
     if not m:
         return {}, text
     raw_fm, body = m.group(1), m.group(2)
     meta: dict[str, object] = {}
-    for line in raw_fm.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or ":" not in line:
+    current_list_key: str | None = None
+    for raw_line in raw_fm.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
             continue
-        key, val = line.split(":", 1)
+        if current_list_key is not None and re.match(r"^-\s+", stripped):
+            item = re.sub(r"^-\s+", "", stripped)
+            if not item.startswith(("http://", "https://")):
+                item = re.sub(r"\s+#.*$", "", item).strip()
+            item = item.strip("\"'")
+            if item:
+                lst = meta.setdefault(current_list_key, [])
+                if isinstance(lst, list):
+                    lst.append(item)
+            continue
+        current_list_key = None
+        if ":" not in stripped:
+            continue
+        key, val = stripped.split(":", 1)
         key = key.strip()
         val = val.strip()
+        if val == "" or val.startswith("#"):
+            meta[key] = []
+            current_list_key = key
+            continue
+        if not val.startswith(("http://", "https://", "\"", "'")):
+            val = re.sub(r"\s+#.*$", "", val).strip()
         if val.startswith("[") and val.endswith("]"):
             items = [x.strip().strip("\"'") for x in val[1:-1].split(",") if x.strip()]
             meta[key] = items
@@ -59,12 +79,13 @@ def parse_frontmatter(text: str) -> tuple[dict[str, object], str]:
     return meta, body
 
 
-def sanitize_fts_query(query: str) -> str:
-    """Convert raw user query into safe quoted FTS5 OR/AND tokens."""
+def sanitize_fts_query(query: str, mode: str = "and") -> str:
+    """Convert raw user query into safe quoted FTS5 AND/OR tokens."""
     tokens = re.findall(r"[A-Za-z0-9_]+", query)
     if not tokens:
         return ""
-    return " OR ".join(f'"{tok}"' for tok in tokens)
+    joiner = " AND " if mode == "and" else " OR "
+    return joiner.join(f'"{tok}"' for tok in tokens)
 
 
 def ensure_db(db_path: Path) -> sqlite3.Connection:
@@ -222,27 +243,34 @@ def cmd_search(
 ) -> list[dict[str, object]]:
     if not db_path.exists():
         return []
-    fts_query = sanitize_fts_query(query)
-    if not fts_query:
+    fts_and = sanitize_fts_query(query, mode="and")
+    if not fts_and:
         return []
     conn = ensure_db(db_path)
-    sql = """
-        SELECT path, title, type, tags, usefulness, rarity, status, seen_count,
-               snippet(notes_fts, 8, '[', ']', '...', 18) AS snippet,
-               bm25(notes_fts) AS rank
-        FROM notes_fts
-        WHERE notes_fts MATCH ?
-    """
-    params: list[object] = [fts_query]
-    if note_type:
-        sql += " AND type = ?"
-        params.append(note_type.lower())
-    if not include_stale:
-        sql += " AND status != 'stale'"
-    sql += " ORDER BY rank LIMIT ?"
-    params.append(limit)
 
-    rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+    def _run(fts_q: str) -> list[dict[str, object]]:
+        sql = """
+            SELECT path, title, type, tags, usefulness, rarity, status, seen_count,
+                   snippet(notes_fts, 8, '[', ']', '...', 18) AS snippet,
+                   bm25(notes_fts) AS rank
+            FROM notes_fts
+            WHERE notes_fts MATCH ?
+        """
+        params: list[object] = [fts_q]
+        if note_type:
+            sql += " AND type = ?"
+            params.append(note_type.lower())
+        if not include_stale:
+            sql += " AND status != 'stale'"
+        sql += " ORDER BY rank LIMIT ?"
+        params.append(limit)
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    rows = _run(fts_and)
+    if not rows:
+        fts_or = sanitize_fts_query(query, mode="or")
+        if fts_or != fts_and:
+            rows = _run(fts_or)
     conn.close()
     return rows
 
