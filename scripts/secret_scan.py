@@ -23,7 +23,7 @@ RISKY_FILE_RE = re.compile(
     re.IGNORECASE,
 )
 CONFIG_SECRET_RE = re.compile(
-    r"(?:^|[^A-Za-z0-9])([\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d)[\w.-]*\s*[:=]\s*)(?!\$|\{\{)(?![^\s]*(?:your|xxx|example|changeme|placeholder|<))[^\s\"'#]{12,}",
+    r"(?<![A-Za-z0-9])([\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d)[\w.-]*\s*[:=]\s*)(?!\$|\{\{)(?![^\s]*(?:your|xxx|example|changeme|placeholder|<))[^\s\"'#]{12,}",
     re.IGNORECASE,
 )
 

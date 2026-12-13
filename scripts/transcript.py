@@ -56,9 +56,9 @@ CORRECTION_RE = re.compile(
 )
 ERROR_LINE_RE = re.compile(
     r"(?:"
-    r"exit(?:ed with)? code [1-9]\d*|"
+    r"(?i:exit(?:ed with)? code) [1-9]\d*|"
     r"Traceback \(most recent|"
-    r"(?:Type|Value|Key|Attribute|Runtime|FileNotFound|Import|ModuleNotFound|Permission|Syntax|Operational|Reference|Assertion|Timeout|Connection)Error:|"
+    r"(?:Type|Value|Key|Attribute|Runtime|FileNotFound|Import|ModuleNotFound|Permission|Syntax|Operational|Reference|Assertion|Timeout|Connection|OS|Name|Index|UnicodeDecode|JSONDecode)Error:|"
     r"\bFAILED\b|"
     r"(?<![A-Za-z])Error:"
     r")"
@@ -502,7 +502,7 @@ def detect_friction(
             if not t.startswith("[user] "):
                 continue
             body = _strip_user_wrapper(t[7:])
-            if not body or body.startswith(("<environment_context>", "<permissions", "# AGENTS.md", "<skill>", "Message Type:")):
+            if not body or body.startswith(("<environment_context>", "<permissions", "# AGENTS.md", "<skill>", "Message Type:", "<codex_internal_context")):
                 continue
             if len(user_corrections) < max_hits and CORRECTION_RE.match(body):
                 user_corrections.append(

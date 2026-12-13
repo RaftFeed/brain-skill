@@ -87,8 +87,9 @@ def parse_frontmatter(text: str) -> tuple[dict[str, object], str]:
             meta[key] = []
             current_list_key = key
             continue
-        if val.startswith("[") and val.endswith("]"):
-            items = [_strip_quoted_or_comment(x.strip()) for x in val[1:-1].split(",") if x.strip()]
+        val_list = re.sub(r"\s+#.*$", "", val).strip()
+        if val_list.startswith("[") and val_list.endswith("]"):
+            items = [_strip_quoted_or_comment(x.strip()) for x in val_list[1:-1].split(",") if x.strip()]
             meta[key] = items
             continue
         cleaned = _strip_quoted_or_comment(val)
@@ -382,9 +383,11 @@ def _qmd_query(query: str, limit: int) -> list[str]:
             [qmd_bin, "query", query, "-c", "ai-brain", "--json", "-n", str(limit * 2)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
         )
-        if res.returncode != 0 or not res.stdout.strip():
+        if res.returncode != 0 or not res.stdout or not res.stdout.strip():
             return []
         data = json.loads(res.stdout)
         items = data if isinstance(data, list) else data.get("results", [])
@@ -460,12 +463,14 @@ def cmd_search(
         return rows
 
     fts_rows: list[dict[str, object]] = []
+    fts_and_matched = False
     fts_and = sanitize_fts_query(query, mode="and")
     if fts_and:
         if force_or:
             fts_rows = _run_fts(sanitize_fts_query(query, mode="or"))
         else:
             fts_rows = _run_fts(fts_and)
+            fts_and_matched = bool(fts_rows)
             if not fts_rows:
                 fts_or = sanitize_fts_query(query, mode="or")
                 if fts_or != fts_and:
@@ -494,7 +499,7 @@ def cmd_search(
                 return []
 
         tri_rows = _run_tri(" OR " if force_or else " AND ")
-        if not tri_rows and len(tri_tokens) > 1 and not force_or:
+        if not tri_rows and len(tri_tokens) > 1 and not force_or and not fts_and_matched:
             tri_rows = _run_tri(" OR ")
         for tr in tri_rows:
             p = str(tr["path"])
@@ -547,6 +552,7 @@ def cmd_search(
         if qmd_paths:
             all_rows = [dict(r) for r in conn.execute(f"SELECT {sel_cols} FROM notes_fts").fetchall()]
             rrf: dict[str, float] = {}
+            seen_qmd_paths: set[str] = set()
             for idx, item in enumerate(ranked, start=1):
                 p = str(item["path"])
                 ret = float(item["retention"])
@@ -557,6 +563,9 @@ def cmd_search(
                 if not matched_row:
                     continue
                 p = str(matched_row["path"])
+                if p in seen_qmd_paths:
+                    continue
+                seen_qmd_paths.add(p)
                 if excl_resolved is not None and Path(p).resolve() == excl_resolved:
                     continue
                 if note_type and str(matched_row["type"]) != note_type.lower():
@@ -657,7 +666,7 @@ def cmd_link(
     meta, _ = parse_frontmatter(target_resolved.read_text(encoding="utf-8", errors="replace"))
     tags = meta.get("tags", [])
     tag_str = " ".join(tags) if isinstance(tags, list) else str(tags)
-    query = f"{tag_str} {meta.get('title', target_resolved.stem)}".strip()
+    query = f"{tag_str} {meta.get('title') or target_resolved.stem}".strip()
 
     hits = cmd_search(
         db_path,

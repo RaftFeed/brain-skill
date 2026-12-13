@@ -130,6 +130,7 @@ class TestSecretScan(unittest.TestCase):
             red = secret_scan.redact_text(f'DB_PASSWORD = "{db_pw}" and api_key=rawunquotedsecret123456')
             self.assertNotIn(db_pw, red)
             self.assertNotIn("rawunquotedsecret123456", red)
+            self.assertIn(" and api_key=[REDACTED:config_secret]", red)
 
 
 class TestBrainIndex(unittest.TestCase):
@@ -360,15 +361,38 @@ class TestBrainIndex(unittest.TestCase):
             self.assertIn("- [[playbooks/weak.md]]\n\n## Appendix", strong_txt)
             self.assertIn("updated: 2020-01-01", strong_txt)
 
-            # 4. QMD hybrid respects --type and matches relative path without basename collision
+            # 4. QMD hybrid respects --type, relative path, and deduplicates duplicate chunk paths
             with mock.patch.object(
                 brain_index,
                 "_qmd_query",
-                return_value=["qmd://ai-brain/lessons/strong.md", "qmd://ai-brain/playbooks/strong.md"],
+                return_value=[
+                    "qmd://ai-brain/lessons/strong.md",
+                    "qmd://ai-brain/playbooks/strong.md",
+                    "qmd://ai-brain/playbooks/weak.md",
+                    "qmd://ai-brain/playbooks/weak.md",
+                ],
             ):
                 hyb = brain_index.cmd_search(db, "redstring", note_type="playbook", limit=5, hybrid=True)
                 self.assertTrue(all(h["type"] == "playbook" for h in hyb))
                 self.assertEqual(hyb[0]["title"], "Redstring Broadsheet Layout")
+                # weak.md rank 2 + duplicate rank 3 must NOT stack above strong.md rank 1+4
+                weak_hyb = next(h for h in hyb if h["title"] == "General Guide")
+                self.assertLess(weak_hyb["score"], hyb[0]["score"])
+
+            # 4b. Porter FTS5 AND hit must not be polluted by trigram OR fallback; inline list comments work
+            meta_inline, _ = brain_index.parse_frontmatter("---\ntags: [a, b] # inline note\n---\nbody\n")
+            self.assertEqual(meta_inline["tags"], ["a", "b"])
+            (vault / "resources" / "porter-a.md").write_text(
+                "---\ntitle: Configure sqlite\ntype: resource\nstatus: active\nupdated: 2026-12-13\n---\n## Summary\nConfigure sqlite database.\n",
+                encoding="utf-8",
+            )
+            (vault / "resources" / "porter-b.md").write_text(
+                "---\ntitle: Backup sqlite\ntype: resource\nstatus: active\nupdated: 2026-12-13\n---\n## Summary\nBackup sqlite database.\n",
+                encoding="utf-8",
+            )
+            brain_index.cmd_sync(vault, db)
+            porter_hits = brain_index.cmd_search(db, "configuring sqlite", note_type="resource", limit=5)
+            self.assertEqual([h["title"] for h in porter_hits], ["Configure sqlite"])
 
             # 5. Legacy v1 DB read-only query does not wipe rows
             legacy_db = Path(tmp) / "cache" / "legacy.db"
@@ -585,6 +609,7 @@ class TestTranscript(unittest.TestCase):
             lines = [
                 json.dumps({"type": "USER_INPUT", "content": "No problem, please check logs"}),
                 json.dumps({"type": "PLANNER_RESPONSE", "content": "In Python, catch PermissionError: and SyntaxError: cleanly."}),
+                json.dumps({"type": "GENERIC", "content": "Exit code 1\nOSError: disk full"}),
             ] + [
                 json.dumps({"type": "GENERIC", "content": "ValueError: bad column\nTypeError: expected int"})
                 for _ in range(3)
@@ -594,7 +619,7 @@ class TestTranscript(unittest.TestCase):
             fric = transcript.detect_friction(roots=[root], days=30)
             self.assertEqual(len(fric["user_corrections"]), 0)
             self.assertEqual(len(fric["tool_error_clusters"]), 1)
-            self.assertEqual(fric["tool_error_clusters"][0]["error_count"], 6)
+            self.assertEqual(fric["tool_error_clusters"][0]["error_count"], 8)
 
 
 class TestAgentSkillsSpec(unittest.TestCase):
