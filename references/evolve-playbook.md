@@ -2,10 +2,12 @@
 
 Notes should not rot in a graveyard. `/brain evolve` (or `/brain review`) turns repeated lessons into permanent agent capabilities.
 
-## 1. Audit & Deduplicate
-1. Run `python scripts/brain_index.py sync` and `python scripts/brain_index.py stats`.
-2. Merge near-duplicate notes into one canonical note and sum their `seen_count`.
-3. Check `retire_when` items from `brain_index.py stats`: mark outdated notes (upstream bug fixed, tool replaced, superseded decision) with `status: stale` and a 1-line reason in `## Limits`. Never silently delete history.
+## 1. Audit, Scope & Deduplicate
+1. Run `python scripts/brain_index.py sync` and `python scripts/brain_index.py stats --top 10` (use `--top 0` only when auditing the full backlog).
+2. Inspect `counts` and `by_scope`: re-tag project-specific notes from `scope: global` to `scope: <project-name>` so `HOT_MEMORY.md` stays high-signal across sessions.
+3. Merge near-duplicate notes into one canonical note and sum their `seen_count`.
+4. Check `retire_when` items from `brain_index.py stats`: mark outdated notes (upstream bug fixed, tool replaced, superseded decision) with `status: stale` and a 1-line reason in `## Limits`. Never silently delete history.
+5. After bulk edits or deletions, run `python scripts/brain_index.py sync --full` to compact/VACUUM `brain.db`.
 
 ## 2. Graduation Thresholds & "Repeat Moves Up"
 A note is ready to **graduate** when any of these holds:

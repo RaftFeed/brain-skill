@@ -1,13 +1,13 @@
 # brain
 
-Self-evolving personal knowledge brain and session-loot pipeline for AI coding agents (`agentskills.io` compliant, v2.1).
+Self-evolving personal knowledge brain and session-loot pipeline for AI coding agents (`agentskills.io` compliant, v2.2).
 
 Most session learnings die in chat logs. `brain` closes the loop:
 
-1. **Recall (`/brain recall <query>`)** — Skim `HOT_MEMORY.md` (<=2 KB startup snapshot) or query SQLite FTS5 + trigram substring matching + Ebbinghaus recency decay + optional `@tobilu/qmd` RRF hybrid search (`--hybrid`).
-2. **Capture (`/brain` / semi-auto)** — Apply the counterfactual durable bar, scan both Friction (`## What Didn't Work`) and What Went Right, save with `retire_when` + automatic deduplication, and add bidirectional `[[wikilinks]]` via `brain_index.py link --apply`.
-3. **Scan (`/brain scan`)** — Mine past Claude Code, Codex, and Antigravity `.jsonl` transcripts with 0-token `urls --summary`, `friction` (EN+ID user corrections, tool error clusters, repeated prompts), `grep`, and `--chunk` reading with secret redaction.
-4. **Evolve (`/brain evolve`)** — Merge duplicates, retire expired `retire_when` notes, and escalate recurring problems (**Repeat Moves Up**) into permanent rules, skills, or automated test/lint checks.
+1. **Recall (`/brain recall <query>`)** — Skim `HOT_MEMORY.md` (<=2 KB `global`-only, Ebbinghaus-decayed startup snapshot) or query an incremental, external-content SQLite FTS5 + trigram DB (WAL mode, weighted BM25 `5x/3x/1x`, `--scope <project>`, Ebbinghaus decay, optional `@tobilu/qmd` RRF hybrid search).
+2. **Capture (`/brain` / semi-auto)** — Apply the counterfactual durable bar + `scope: global | <project>` discipline, scan both Friction (`## What Didn't Work`) and What Went Right, save with `retire_when` + dedupe, incremental `sync`, and min-score gated bidirectional `[[wikilinks]]` (`link --apply` preserves target `updated` dates).
+3. **Scan (`/brain scan`)** — Mine past Claude Code, Codex, and Antigravity `.jsonl` transcripts via single-pass streaming (`urls --summary`, `friction`, `grep`, `digest`, `--chunk` reading with secret redaction).
+4. **Evolve (`/brain evolve`)** — Audit via bounded `stats --top 10` (`counts`, `by_scope`, `by_status`), merge duplicates, retire expired `retire_when` notes, escalate recurring problems (**Repeat Moves Up**) into permanent rules/skills/checks, and compact with `sync --full`.
 5. **Assess & Ship (`/brain assess`, `/brain ship`)** — Rate **Usefulness** separately from **Rarity** (via web existence checks + independent subagent rater), run a cold-read anti-slop pass, scan for secrets, and publish only after explicit manifest approval.
 
 ## Requirements

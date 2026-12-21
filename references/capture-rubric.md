@@ -27,10 +27,14 @@ Usefulness measures practical value to this user's workflow:
 - **`low`**: Minor detail with narrow carry-forward value.
 - **`unknown`**: Insufficient context.
 
-## 3. Semi-Automatic Capture Flow
+## 3. Scope Discipline (Preventing `HOT_MEMORY.md` Crowding)
+- **`scope: global`** (default): Cross-project lessons, general workflows, OS/tool fixes, and universal design/engineering decisions. Eligible for `HOT_MEMORY.md`.
+- **`scope: <project-name>`** (lowercase slug, e.g., `baileys`, `redstring`, `kaggle-cv`): Repo-specific or domain-specific quirks. Always searchable globally and boosted via `brain_index.py search --scope <project-name>`, but kept out of `HOT_MEMORY.md` so old projects never crowd unrelated sessions.
+
+## 4. Semi-Automatic Capture Flow
 1. During a session, watch for: a valuable URL/tool, a hard-won fix, an explicit user correction, or a key decision.
 2. Ask a **single-line** confirmation before writing: *"Simpan ke Brain? (`<title>` -> `<folder>/`)"*. (If the user invoked `/brain capture`, save directly without extra prompting.)
-3. Run `python scripts/brain_index.py dedupe "<title or keywords>"` first:
+3. Run `python scripts/brain_index.py dedupe "<title or keywords>" [--scope <project>]` first:
    - If a matching note exists, **update** it (`seen_count: +1`, append new evidence/date) instead of creating a duplicate.
-4. Redact any tokens/passwords (`secret_scan.redact_text` rules) and write using `assets/note-template.md`. Quote YAML values containing `: ` or leading special characters (`[`, `*`, `#`).
-5. Run `python scripts/brain_index.py sync` and `python scripts/brain_index.py link <note-path> --apply` to update `brain.db`, `HOT_MEMORY.md`, `INDEX.md`, and bidirectional `[[wikilinks]]`.
+4. Redact any tokens/passwords (`secret_scan.redact_text` rules), set `scope:` accurately, and write using `assets/note-template.md`. Quote YAML values containing `: ` or leading special characters (`[`, `*`, `#`).
+5. Run `python scripts/brain_index.py sync` (incremental by `mtime`/SHA-256) and `python scripts/brain_index.py link <note-path> --apply` (min-score gated; inserts bidirectional `[[wikilinks]]` without overwriting the target note's `updated:` date).

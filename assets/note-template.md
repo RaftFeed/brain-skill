@@ -5,6 +5,7 @@ tags: [tag1, tag2]
 usefulness: medium # high | medium | low | unknown
 rarity: not-assessed # not-assessed | common | rare | epic
 status: active # active | stale | graduated
+scope: global # global | <project-name> (only global enters HOT_MEMORY.md)
 seen_count: 1
 retire_when: "" # optional: condition when this note expires (e.g. "upstream fixes X")
 source: <URL, session ID, or local context>

@@ -408,6 +408,147 @@ class TestBrainIndex(unittest.TestCase):
             self.assertEqual(len(brain_index.cmd_search(legacy_db, "sql", limit=5)), 1)
             self.assertEqual(brain_index.cmd_stats(legacy_db)["total"], 1)
 
+    def test_v22_incremental_sync_scope_weighted_bm25_link_date_and_bounded_stats(self):
+        import sqlite3
+        import time
+        import brain_index
+
+        tmpl_meta, _ = brain_index.parse_frontmatter(
+            (SKILL_DIR / "assets" / "note-template.md").read_text(encoding="utf-8")
+        )
+        self.assertEqual(tmpl_meta.get("scope"), "global")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "AI-Brain"
+            db = Path(tmp) / "cache" / "brain.db"
+            brain_index.cmd_init(vault)
+
+            p_global_fresh = vault / "lessons" / "fresh-global.md"
+            p_global_fresh.write_text(
+                "---\ntitle: Fresh Global Rule\ntype: lesson\ntags: [sqlite, wal]\n"
+                "usefulness: high\nstatus: active\nscope: global\nseen_count: 1\nupdated: 2026-12-20\n---\n\n"
+                "## Summary\nEnable WAL mode for sqlite concurrency.\n",
+                encoding="utf-8",
+            )
+            p_global_ancient = vault / "lessons" / "ancient-global.md"
+            p_global_ancient.write_text(
+                "---\ntitle: Ancient Global Note\ntype: lesson\ntags: [legacy]\n"
+                "usefulness: high\nstatus: active\nscope: global\nseen_count: 2\nupdated: 2022-01-01\n---\n\n"
+                "## Summary\nVery old note that should decay below fresh global notes.\n",
+                encoding="utf-8",
+            )
+            p_proj_a = vault / "playbooks" / "alpha-retry.md"
+            p_proj_a.write_text(
+                "---\ntitle: Alpha Retry Policy\ntype: playbook\ntags: [retry, queue]\n"
+                "usefulness: high\nstatus: active\nscope: proj-alpha\nseen_count: 5\nupdated: 2026-12-20\n---\n\n"
+                "## Summary\nBackoff retry policy for proj-alpha worker queue.\n",
+                encoding="utf-8",
+            )
+            p_proj_b = vault / "playbooks" / "beta-retry.md"
+            p_proj_b.write_text(
+                "---\ntitle: Beta Retry Policy\ntype: playbook\ntags: [retry, queue]\n"
+                "usefulness: high\nstatus: active\nscope: proj-beta\nseen_count: 5\nupdated: 2026-12-20\n---\n\n"
+                "## Summary\nBackoff retry policy for proj-beta worker queue.\n",
+                encoding="utf-8",
+            )
+            p_stopword_noise = vault / "playbooks" / "generic-fix.md"
+            p_stopword_noise.write_text(
+                "---\ntitle: Generic Fix Guide\ntype: playbook\ntags: [misc]\n"
+                "usefulness: medium\nstatus: active\nscope: global\nseen_count: 1\nupdated: 2026-12-20\n---\n\n"
+                "## Summary\nHow to fix generic errors in any app.\n",
+                encoding="utf-8",
+            )
+
+            # 1. Incremental sync: initial add -> no-op -> single edit -> delete
+            s1 = brain_index._sync_vault(vault, db)
+            self.assertEqual((s1["added"], s1["updated"], s1["deleted"]), (5, 0, 0))
+            s2 = brain_index._sync_vault(vault, db)
+            self.assertEqual((s2["added"], s2["updated"], s2["deleted"], s2["unchanged"]), (0, 0, 0, 5))
+
+            # Verify WAL mode & normalized table
+            conn = sqlite3.connect(str(db))
+            self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
+            conn.close()
+
+            # Touch content of 1 note -> only 1 updated
+            time.sleep(0.02)
+            p_proj_a.write_text(
+                p_proj_a.read_text(encoding="utf-8") + "\nUnique token: XQ_ALPHA_9981.\n",
+                encoding="utf-8",
+            )
+            s3 = brain_index._sync_vault(vault, db)
+            self.assertEqual((s3["added"], s3["updated"], s3["deleted"], s3["unchanged"]), (0, 1, 0, 4))
+            self.assertEqual(len(brain_index.cmd_search(db, "ALPHA_9981", limit=5)), 1)
+
+            # Delete proj-beta -> trigger cleans FTS5 & trigram
+            p_proj_b.unlink()
+            s4 = brain_index._sync_vault(vault, db)
+            self.assertEqual((s4["deleted"], s4["total"]), (1, 4))
+            self.assertEqual(brain_index.cmd_search(db, "Beta", limit=5), [])
+
+            # 2. HOT_MEMORY excludes project-scoped notes and decays ancient notes below fresh notes
+            hot_text = (vault / "HOT_MEMORY.md").read_text(encoding="utf-8")
+            self.assertNotIn("Alpha Retry Policy", hot_text)
+            self.assertIn("Fresh Global Rule", hot_text)
+            self.assertLess(hot_text.index("Fresh Global Rule"), hot_text.index("Ancient Global Note"))
+
+            # 3. Scope search includes matching project + global, boosts project scope
+            p_global_retry = vault / "playbooks" / "global-retry.md"
+            p_global_retry.write_text(
+                "---\ntitle: Global Retry Policy\ntype: playbook\ntags: [retry, queue]\n"
+                "usefulness: high\nstatus: active\nscope: global\nseen_count: 1\nupdated: 2026-12-20\n---\n\n"
+                "## Summary\nBackoff retry policy for worker queue.\n",
+                encoding="utf-8",
+            )
+            p_other = vault / "playbooks" / "other-retry.md"
+            p_other.write_text(
+                "---\ntitle: Other Retry Policy\ntype: playbook\ntags: [retry, queue]\n"
+                "usefulness: high\nstatus: active\nscope: proj-gamma\nseen_count: 5\nupdated: 2026-12-20\n---\n\n"
+                "## Summary\nBackoff retry policy for proj-gamma worker queue.\n",
+                encoding="utf-8",
+            )
+            brain_index.cmd_sync(vault, db)
+            scoped = brain_index.cmd_search(db, "retry queue", scope="proj-alpha", limit=5)
+            scoped_titles = [h["title"] for h in scoped]
+            self.assertEqual(scoped_titles[0], "Alpha Retry Policy")
+            self.assertIn("Global Retry Policy", scoped_titles)
+            self.assertNotIn("Other Retry Policy", scoped_titles)
+
+            # 4. OR fallback drops noisy stopwords ("how", "to", "fix")
+            sw_hits = brain_index.cmd_search(db, "how to fix sqlite nonexistentterm", limit=5)
+            self.assertEqual([h["title"] for h in sw_hits], ["Fresh Global Rule"])
+
+            # 5. cmd_link preserves target note frontmatter `updated:` and honors min_score
+            p_target_old = vault / "playbooks" / "target-old.md"
+            p_target_old.write_text(
+                "---\ntitle: Target Old Retry\ntype: playbook\ntags: [retry, queue]\n"
+                "usefulness: medium\nstatus: active\nscope: global\nseen_count: 1\nupdated: 2024-05-01\n---\n\n"
+                "## Summary\nOld retry queue notes.\n",
+                encoding="utf-8",
+            )
+            brain_index.cmd_sync(vault, db)
+            gated = brain_index.cmd_link(vault, db, Path("playbooks/global-retry.md"), limit=3, apply=False, min_score=0.99)
+            self.assertEqual(gated["related"], [])
+            linked = brain_index.cmd_link(vault, db, Path("playbooks/global-retry.md"), limit=5, apply=True)
+            self.assertIn("playbooks/target-old.md", linked["related"])
+            target_meta, _ = brain_index.parse_frontmatter(p_target_old.read_text(encoding="utf-8"))
+            self.assertEqual(target_meta.get("updated"), "2024-05-01")
+
+            # 6. Bounded stats returns exact counts while capping candidate lists
+            for i in range(12):
+                (vault / "resources" / f"hi-{i}.md").write_text(
+                    f"---\ntitle: High Resource {i}\ntype: resource\nusefulness: high\n"
+                    "status: active\nscope: global\nseen_count: 1\nupdated: 2026-12-20\n---\n\n"
+                    f"## Summary\nHigh value resource {i}.\n",
+                    encoding="utf-8",
+                )
+            brain_index.cmd_sync(vault, db)
+            st_capped = brain_index.cmd_stats(db, top=3)
+            self.assertGreaterEqual(st_capped["counts"]["graduation_candidates"], 15)
+            self.assertEqual(len(st_capped["graduation_candidates"]), 3)
+            st_all = brain_index.cmd_stats(db, top=0)
+            self.assertEqual(len(st_all["graduation_candidates"]), st_capped["counts"]["graduation_candidates"])
+
 
 class TestTranscript(unittest.TestCase):
     def test_list_and_read_jsonl_with_redaction_and_truncation(self):

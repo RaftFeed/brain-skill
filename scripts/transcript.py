@@ -163,73 +163,77 @@ def _extract_text(content: object) -> str:
     return ""
 
 
+def _turns_from_obj(obj: dict[str, object]) -> list[str]:
+    turns: list[str] = []
+    obj_type = obj.get("type")
+    # Codex CLI rollout format
+    if obj_type == "response_item" and isinstance(obj.get("payload"), dict):
+        payload = obj["payload"]
+        ptype = payload.get("type")
+        if ptype == "message" and payload.get("role") in ("user", "assistant"):
+            role = str(payload["role"])
+            text = _extract_text(payload.get("content") or "")
+        elif ptype == "agent_message":
+            role = "user"
+            text = _extract_text(payload.get("content") or "")
+        elif ptype in ("function_call", "custom_tool_call") and payload.get("name"):
+            return [f"[tool] {payload['name']}"]
+        else:
+            return []
+    # Antigravity transcript format
+    elif obj_type in ("USER_INPUT", "PLANNER_RESPONSE"):
+        role = "user" if obj_type == "USER_INPUT" else "assistant"
+        text = _extract_text(obj.get("content") or obj.get("text") or "")
+    elif obj_type in ("SYSTEM_MESSAGE", "GENERIC", "ERROR_MESSAGE", "session_meta", "event_msg", "turn_context"):
+        return []
+    # Claude Code / generic format
+    else:
+        if obj.get("isMeta"):
+            return []
+        msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
+        if obj.get("isCompactSummary"):
+            role = "summary"
+            text = _extract_text(msg.get("content") or obj.get("content") or "")
+        else:
+            role = str(msg.get("role") or obj_type or "event")
+            if role in ("developer", "system"):
+                return []
+            content = msg.get("content") or obj.get("content") or obj.get("text") or ""
+            if isinstance(content, list):
+                text_parts: list[str] = []
+                for part in content:
+                    if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name"):
+                        if text_parts:
+                            turns.append(f"[{role}] " + "\n".join(text_parts).strip())
+                            text_parts.clear()
+                        turns.append(f"[tool] {part['name']}")
+                    else:
+                        t = _extract_text(part)
+                        if t:
+                            text_parts.append(t)
+                text = "\n".join(text_parts)
+            else:
+                text = _extract_text(content)
+
+    text = text.strip()
+    if text:
+        turns.append(f"[{role}] {text}")
+    return turns
+
+
 def _parse_jsonl_turns(path: Path) -> list[str]:
     turns: list[str] = []
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        raw = raw.strip()
-        if not raw:
-            continue
-        try:
-            obj = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(obj, dict):
-            continue
-
-        obj_type = obj.get("type")
-        # Codex CLI rollout format
-        if obj_type == "response_item" and isinstance(obj.get("payload"), dict):
-            payload = obj["payload"]
-            ptype = payload.get("type")
-            if ptype == "message" and payload.get("role") in ("user", "assistant"):
-                role = str(payload["role"])
-                text = _extract_text(payload.get("content") or "")
-            elif ptype == "agent_message":
-                role = "user"
-                text = _extract_text(payload.get("content") or "")
-            elif ptype in ("function_call", "custom_tool_call") and payload.get("name"):
-                turns.append(f"[tool] {payload['name']}")
+    with path.open("r", encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            raw = raw.strip()
+            if not raw:
                 continue
-            else:
+            try:
+                obj = json.loads(raw)
+            except json.JSONDecodeError:
                 continue
-        # Antigravity transcript format
-        elif obj_type in ("USER_INPUT", "PLANNER_RESPONSE"):
-            role = "user" if obj_type == "USER_INPUT" else "assistant"
-            text = _extract_text(obj.get("content") or obj.get("text") or "")
-        elif obj_type in ("SYSTEM_MESSAGE", "GENERIC", "ERROR_MESSAGE", "session_meta", "event_msg", "turn_context"):
-            continue
-        # Claude Code / generic format
-        else:
-            if obj.get("isMeta"):
-                continue
-            msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
-            if obj.get("isCompactSummary"):
-                role = "summary"
-                text = _extract_text(msg.get("content") or obj.get("content") or "")
-            else:
-                role = str(msg.get("role") or obj_type or "event")
-                if role in ("developer", "system"):
-                    continue
-                content = msg.get("content") or obj.get("content") or obj.get("text") or ""
-                if isinstance(content, list):
-                    text_parts: list[str] = []
-                    for part in content:
-                        if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name"):
-                            if text_parts:
-                                turns.append(f"[{role}] " + "\n".join(text_parts).strip())
-                                text_parts.clear()
-                            turns.append(f"[tool] {part['name']}")
-                        else:
-                            t = _extract_text(part)
-                            if t:
-                                text_parts.append(t)
-                    text = "\n".join(text_parts)
-                else:
-                    text = _extract_text(content)
-
-        text = text.strip()
-        if text:
-            turns.append(f"[{role}] {text}")
+            if isinstance(obj, dict):
+                turns.extend(_turns_from_obj(obj))
     return turns
 
 
@@ -314,44 +318,50 @@ def extract_urls(
 
     for item in sessions:
         path = Path(str(item["path"]))
+        seen_in_session: set[str] = set()
+        session_hits: list[tuple[str, str]] = []
+        kw_matched = kw is None
         try:
-            raw_text = path.read_text(encoding="utf-8", errors="replace")
+            with path.open("r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if not kw_matched and kw in line.lower():
+                        kw_matched = True
+                    if "http" not in line:
+                        continue
+                    for m in URL_RE.finditer(line):
+                        url = m.group(0).rstrip(".,;:!?")
+                        embed_idx = url.find("http", 8)
+                        if embed_idx != -1:
+                            url = url[:embed_idx].rstrip(".,;:!?")
+                        if "${" in url or _is_noisy_url(url):
+                            continue
+                        if url in seen_in_session:
+                            continue
+                        seen_in_session.add(url)
+                        start = max(0, m.start() - 60)
+                        end = min(len(line), m.end() + 80)
+                        ctx = secret_scan.redact_text(line[start:end]).replace("\n", " ").strip()[:180]
+                        session_hits.append((url, ctx))
         except OSError:
             continue
-        if kw and kw not in raw_text.lower():
-            continue
 
-        seen_in_session: set[str] = set()
-        for line in raw_text.splitlines():
-            if "http" not in line:
-                continue
-            for m in URL_RE.finditer(line):
-                url = m.group(0).rstrip(".,;:!?")
-                embed_idx = url.find("http", 8)
-                if embed_idx != -1:
-                    url = url[:embed_idx].rstrip(".,;:!?")
-                if "${" in url or _is_noisy_url(url):
-                    continue
-                if url in seen_in_session:
-                    continue
-                seen_in_session.add(url)
-                start = max(0, m.start() - 60)
-                end = min(len(line), m.end() + 80)
-                ctx = secret_scan.redact_text(line[start:end]).replace("\n", " ").strip()[:180]
-                entry = agg.get(url)
-                if entry is None:
-                    agg[url] = {
-                        "url": url,
-                        "count": 1,
-                        "context": ctx,
-                        "latest": item["modified"],
-                        "sample_session": str(path),
-                    }
-                else:
-                    entry["count"] = int(entry["count"]) + 1
-                    if str(item["modified"]) > str(entry["latest"]):
-                        entry["latest"] = item["modified"]
-                        entry["sample_session"] = str(path)
+        if not kw_matched:
+            continue
+        for url, ctx in session_hits:
+            entry = agg.get(url)
+            if entry is None:
+                agg[url] = {
+                    "url": url,
+                    "count": 1,
+                    "context": ctx,
+                    "latest": item["modified"],
+                    "sample_session": str(path),
+                }
+            else:
+                entry["count"] = int(entry["count"]) + 1
+                if str(item["modified"]) > str(entry["latest"]):
+                    entry["latest"] = item["modified"]
+                    entry["sample_session"] = str(path)
 
     results = list(agg.values())
     results.sort(key=lambda r: (int(r["count"]), str(r["latest"])), reverse=True)
@@ -408,30 +418,40 @@ def grep_sessions(
     for item in sessions:
         path = Path(str(item["path"]))
         matched_in_file = False
-        for turn in _parse_jsonl_turns(path):
-            idx = turn.lower().find(q_low)
-            if idx == -1:
-                continue
-            matched_in_file = True
-            start = max(0, idx - 80)
-            end = min(len(turn), idx + len(query) + 120)
-            snippet = secret_scan.redact_text(turn[start:end]).replace("\n", " ").strip()
-            hits.append({"path": str(path), "modified": item["modified"], "snippet": snippet})
-            if len(hits) >= max_hits:
-                return hits
-        if not matched_in_file:
-            try:
-                for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-                    idx = line.lower().find(q_low)
-                    if idx == -1:
+        raw_fallback: dict[str, object] | None = None
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as fh:
+                for raw in fh:
+                    line = raw.strip()
+                    if not line:
                         continue
-                    start = max(0, idx - 80)
-                    end = min(len(line), idx + len(query) + 120)
-                    snippet = secret_scan.redact_text(line[start:end]).replace("\n", " ").strip()
-                    hits.append({"path": str(path), "modified": item["modified"], "snippet": snippet})
-                    break
-            except OSError:
-                continue
+                    try:
+                        obj = json.loads(line)
+                    except json.JSONDecodeError:
+                        obj = None
+                    if isinstance(obj, dict):
+                        for turn in _turns_from_obj(obj):
+                            idx = turn.lower().find(q_low)
+                            if idx == -1:
+                                continue
+                            matched_in_file = True
+                            start = max(0, idx - 80)
+                            end = min(len(turn), idx + len(query) + 120)
+                            snippet = secret_scan.redact_text(turn[start:end]).replace("\n", " ").strip()
+                            hits.append({"path": str(path), "modified": item["modified"], "snippet": snippet})
+                            if len(hits) >= max_hits:
+                                return hits
+                    if not matched_in_file and raw_fallback is None:
+                        idx = line.lower().find(q_low)
+                        if idx != -1:
+                            start = max(0, idx - 80)
+                            end = min(len(line), idx + len(query) + 120)
+                            snippet = secret_scan.redact_text(line[start:end]).replace("\n", " ").strip()
+                            raw_fallback = {"path": str(path), "modified": item["modified"], "snippet": snippet}
+        except OSError:
+            continue
+        if not matched_in_file and raw_fallback is not None:
+            hits.append(raw_fallback)
         if len(hits) >= max_hits:
             return hits
     return hits
@@ -444,16 +464,7 @@ def _strip_user_wrapper(text: str) -> str:
     return out.strip()
 
 
-def _extract_tool_output_text(raw_line: str) -> str:
-    raw_line = raw_line.strip()
-    if not raw_line:
-        return ""
-    try:
-        obj = json.loads(raw_line)
-    except json.JSONDecodeError:
-        return raw_line
-    if not isinstance(obj, dict):
-        return ""
+def _extract_tool_output_from_obj(obj: dict[str, object]) -> str:
     otype = obj.get("type")
     if otype in ("GENERIC", "ERROR_MESSAGE"):
         return _extract_text(obj.get("content") or obj.get("text") or "")
@@ -475,6 +486,19 @@ def _extract_tool_output_text(raw_line: str) -> str:
     return ""
 
 
+def _extract_tool_output_text(raw_line: str) -> str:
+    raw_line = raw_line.strip()
+    if not raw_line:
+        return ""
+    try:
+        obj = json.loads(raw_line)
+    except json.JSONDecodeError:
+        return raw_line
+    if not isinstance(obj, dict):
+        return ""
+    return _extract_tool_output_from_obj(obj)
+
+
 def detect_friction(
     roots: list[Path] | None = None,
     days: int = 30,
@@ -483,7 +507,7 @@ def detect_friction(
     since_last: bool = False,
     state_path: Path | None = None,
 ) -> dict[str, object]:
-    """Deterministically detect user corrections, tool error clusters, and repeated prompts (0-token pre-pass)."""
+    """Deterministically detect user corrections, tool error clusters, and repeated prompts (single-pass, 0-token)."""
     sessions = list_sessions(
         roots=roots, limit=limit, days=days, since_last=since_last, state_path=state_path
     )
@@ -493,30 +517,60 @@ def detect_friction(
 
     for item in sessions:
         path = Path(str(item["path"]))
+        prompt_counts: dict[str, tuple[int, str]] = {}
+        total_errors = 0
+        sample_errors: list[str] = []
+        seen_err: set[str] = set()
         try:
-            turns = _parse_jsonl_turns(path)
+            with path.open("r", encoding="utf-8", errors="replace") as fh:
+                for raw_line in fh:
+                    stripped = raw_line.strip()
+                    if not stripped:
+                        continue
+                    try:
+                        obj = json.loads(stripped)
+                    except json.JSONDecodeError:
+                        obj = None
+                        tool_text = stripped
+                    else:
+                        if not isinstance(obj, dict):
+                            continue
+                        for t in _turns_from_obj(obj):
+                            if not t.startswith("[user] "):
+                                continue
+                            body = _strip_user_wrapper(t[7:])
+                            if not body or body.startswith(("<environment_context>", "<permissions", "# AGENTS.md", "<skill>", "Message Type:", "<codex_internal_context")):
+                                continue
+                            if len(user_corrections) < max_hits and CORRECTION_RE.match(body):
+                                user_corrections.append(
+                                    {
+                                        "path": str(path),
+                                        "modified": item["modified"],
+                                        "snippet": secret_scan.redact_text(body).replace("\n", " ")[:200],
+                                    }
+                                )
+                            norm = re.sub(r"\s+", " ", body).strip()
+                            if len(norm) >= 20:
+                                key_norm = norm.lower()
+                                prev_cnt, orig = prompt_counts.get(key_norm, (0, norm))
+                                prompt_counts[key_norm] = (prev_cnt + 1, orig)
+                        tool_text = _extract_tool_output_from_obj(obj)
+
+                    if not tool_text:
+                        continue
+                    for sub_line in tool_text.splitlines():
+                        if "except " in sub_line:
+                            continue
+                        for m in ERROR_LINE_RE.finditer(sub_line):
+                            total_errors += 1
+                            snippet = secret_scan.redact_text(
+                                sub_line[m.start():min(len(sub_line), m.end() + 60)].strip()
+                            )[:160]
+                            if snippet and snippet not in seen_err and len(sample_errors) < 3:
+                                seen_err.add(snippet)
+                                sample_errors.append(snippet)
         except OSError:
             continue
-        prompt_counts: dict[str, tuple[int, str]] = {}
-        for t in turns:
-            if not t.startswith("[user] "):
-                continue
-            body = _strip_user_wrapper(t[7:])
-            if not body or body.startswith(("<environment_context>", "<permissions", "# AGENTS.md", "<skill>", "Message Type:", "<codex_internal_context")):
-                continue
-            if len(user_corrections) < max_hits and CORRECTION_RE.match(body):
-                user_corrections.append(
-                    {
-                        "path": str(path),
-                        "modified": item["modified"],
-                        "snippet": secret_scan.redact_text(body).replace("\n", " ")[:200],
-                    }
-                )
-            norm = re.sub(r"\s+", " ", body).strip()
-            if len(norm) >= 20:
-                key_norm = norm.lower()
-                prev_cnt, orig = prompt_counts.get(key_norm, (0, norm))
-                prompt_counts[key_norm] = (prev_cnt + 1, orig)
 
         for _, (cnt, orig) in prompt_counts.items():
             if cnt >= 2 and len(repeated_prompts) < max_hits:
@@ -529,37 +583,16 @@ def detect_friction(
                     }
                 )
 
-        try:
-            total_errors = 0
-            sample_errors: list[str] = []
-            seen_err: set[str] = set()
-            for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-                tool_text = _extract_tool_output_text(raw_line)
-                if not tool_text:
-                    continue
-                for sub_line in tool_text.splitlines():
-                    if "except " in sub_line:
-                        continue
-                    for m in ERROR_LINE_RE.finditer(sub_line):
-                        total_errors += 1
-                        snippet = secret_scan.redact_text(
-                            sub_line[m.start():min(len(sub_line), m.end() + 60)].strip()
-                        )[:160]
-                        if snippet and snippet not in seen_err and len(sample_errors) < 3:
-                            seen_err.add(snippet)
-                            sample_errors.append(snippet)
-            if total_errors >= 2:
-                tool_error_clusters.append(
-                    {
-                        "path": str(path),
-                        "modified": item["modified"],
-                        "error_count": total_errors,
-                        "sample_error": sample_errors[0] if sample_errors else "",
-                        "sample_errors": sample_errors,
-                    }
-                )
-        except OSError:
-            continue
+        if total_errors >= 2:
+            tool_error_clusters.append(
+                {
+                    "path": str(path),
+                    "modified": item["modified"],
+                    "error_count": total_errors,
+                    "sample_error": sample_errors[0] if sample_errors else "",
+                    "sample_errors": sample_errors,
+                }
+            )
 
     tool_error_clusters.sort(key=lambda r: int(r["error_count"]), reverse=True)
     return {
