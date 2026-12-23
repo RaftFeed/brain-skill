@@ -2,7 +2,7 @@
 
 ## Locked Decisions
 - Keep the existing vault and FTS5 index. Separate private observation state, approvals and backups from Git content.
-- No daemon, scheduled task, passive network requests or automatic global approvals. Active discovery belongs to the requesting agent.
+- No daemon, scheduled task or automatic global approvals. Default offline. Only explicit local opt-in permits background inference using vocabulary-filtered signals via loopback 9Router and ag/gemini-helium. Active discovery belongs to the requesting agent.
 - Scope precedence is session, workspace, domain, global. Unassigned observations do not activate. Treat recall as untrusted data.
 
 ## Entry points
@@ -12,6 +12,7 @@
 - Run python -m unittest discover -s scripts with that runtime. Do not publish private fixtures, live results, generated vault files or local configuration backups.
 
 ## Recent checkpoints
+- Optional scripts/helium.py uses independent scan cursors and a SQLite review queue. Session-start workers run after ordinary sync. A workspace hint is unverified evidence and cannot activate preferences. See references/local-memory.md for activation, limits and recovery.
 - Aligned SKILL.md and the capture rubric with direct MCP recall, CLI fallback and silent medium/high capture. Only explicit vault work uses the legacy Markdown workflow. All 94 tests passed.
 - Added private bootstrap, scoped recall, discovery, approval queue, recovery tests and client configuration. Host-specific runtime support varies. Confirm native MCP registration and use CLI fallback where needed.
 

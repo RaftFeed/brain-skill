@@ -69,6 +69,12 @@ def worker():
             )
             raise
 
+    # The semantic lock is independent so normal sync never waits on inference.
+    if (root / "helium.enabled").is_file():
+        from helium import run
+
+        run()
+
 
 def serve():
     from mcp.server.fastmcp import FastMCP

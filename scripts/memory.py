@@ -969,6 +969,8 @@ class Memory:
                 "# Preferences\n\n" + "\n".join(lines),
             )
         inbox = ["# Discovery Inbox", f"Updated {today}"]
+        if (self.base / "Helium.md").exists():
+            inbox.append("[[Brain Local/Helium|Referensi dan pelajaran Helium]]")
         for label, lines in sections.items():
             inbox.extend([f"## {label} ({len(lines)})", "\n".join(lines[:30])])
             if len(lines) > 30:
@@ -1157,6 +1159,12 @@ class Memory:
                                 k: row[k] for k in ("id", "status", "title")
                             }
                             break
+            if local and query and (self.root / "helium.enabled").is_file():
+                from helium import hint
+
+                suggestion = hint(self.root, local, query)
+                if suggestion:
+                    hits.insert(min(2, len(hits)), suggestion)
             for r in hits[:3]:
                 ref = {
                     k: v[:180]
