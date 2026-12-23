@@ -462,7 +462,7 @@ def _sync_vault(vault_dir: Path, db_path: Path, full: bool = False) -> dict[str,
     seen_paths: set[str] = set()
 
     for md_path in sorted(vault_dir.rglob("*.md")):
-        if md_path.name in ("INDEX.md", "HOT_MEMORY.md"):
+        if "Brain Local" in md_path.parts or md_path.name in ("INDEX.md", "HOT_MEMORY.md", "Discovery Inbox.md"):
             continue
         p_str = str(md_path)
         seen_paths.add(p_str)

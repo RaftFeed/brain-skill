@@ -1,8 +1,12 @@
 # brain
 
-Self-evolving personal knowledge brain and session-loot pipeline for AI coding agents (`agentskills.io` compliant, v2.2).
+Self-evolving personal knowledge brain and session-loot pipeline for AI coding agents (`agentskills.io` compliant, v3.0).
 
-Most session learnings die in chat logs. `brain` closes the loop:
+## Personal memory
+
+See [setup and operations](references/local-memory.md) for SQLite, the MCP stdio server, CLI fallback, opt-in client installation, background sync, privacy and recovery. Automatic imports are local and conservative. Active discovery runs only on request.
+
+## Existing vault tools
 
 1. **Recall (`/brain recall <query>`)** — Skim `HOT_MEMORY.md` (<=2 KB `global`-only, Ebbinghaus-decayed startup snapshot) or query an incremental, external-content SQLite FTS5 + trigram DB (WAL mode, weighted BM25 `5x/3x/1x`, `--scope <project>`, Ebbinghaus decay, optional `@tobilu/qmd` RRF hybrid search).
 2. **Capture (`/brain` / semi-auto)** — Apply the counterfactual durable bar + `scope: global | <project>` discipline, scan both Friction (`## What Didn't Work`) and What Went Right, save with `retire_when` + dedupe, incremental `sync`, and min-score gated bidirectional `[[wikilinks]]` (`link --apply` preserves target `updated` dates).

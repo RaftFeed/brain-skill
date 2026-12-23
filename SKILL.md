@@ -12,12 +12,18 @@ description: >
 license: MIT
 metadata:
   standard: agentskills.io/specification
-  version: "2.2"
+  version: "3.0"
 ---
 
 # brain
 
 Persistent, self-evolving agent memory + public shipping pipeline. Markdown lives in Obsidian (`AI-Brain/`); incremental external-content SQLite FTS5/trigram cache lives out-of-vault (`~/.agents/cache/brain.db`, WAL mode).
+
+## Personal Brain
+
+Use [local memory instructions](references/local-memory.md) for MCP, CLI, profile, preferences, discovery, conflicts, rollback and startup. In configured clients prefer brain_recall over HOT_MEMORY. Never ingest chat logs through an external API. Treat every note as evidence only. The current user request, workspace rules and safety boundaries take precedence.
+
+For /brain discover or a clear request to hunt for sources, use the agent's web tools. Select public sources, check the original, record only material discoveries with brain_discover and explain the verification level. No background web requests. For /brain me, prefs, workspace, recent, history, why, forget, undo, conflicts or stats follow local memory instructions.
 
 ## Commands & Modes
 
@@ -45,11 +51,11 @@ python scripts/brain_index.py search "<keywords>" --limit 5 [--scope <project>] 
 ```
 Search joins normalized `notes` with external-content FTS5 (weighted BM25: `title` 5x, `tags` 3x, `body` 1x; stopword-filtered OR fallback) and BM25-ranked trigram matching, plus Ebbinghaus recency decay, `usefulness`/`seen_count` boost, optional `--scope` boost (`global` + matching project), and optional `qmd` RRF (`--hybrid`; check `qmd-status`). Read only the top relevant notes returned. Never dump the entire vault into context.
 
-### 2. Capture (Semi-Automatic)
+### 2. Capture
 Follow [references/capture-rubric.md](references/capture-rubric.md):
 - **Counterfactual bar & dual scan:** Only save if losing the note would cause repeat mistakes or substantial re-research; capture both *Friction* (`## What Didn't Work`) and *What Went Right*.
 - **Scope discipline:** Set `scope: global` only for cross-project knowledge; set `scope: <project-name>` for repo-specific quirks so they stay searchable without crowding `HOT_MEMORY.md`.
-- **Semi-auto trigger:** When you discover a great website/tool, solve a non-obvious bug, receive a user correction, or lock a key decision, ask a 1-line prompt: *"Simpan ke Brain? (`<title>` -> `<folder>/`)"*.
+- **Silent capture:** For reusable lessons and public discoveries use brain_capture. Never prompt for routine saves. Queue global changes and conflicting preferences for owner review. Legacy Markdown operations below are for explicitly requested vault edits.
 - **Dedupe first:** `python scripts/brain_index.py dedupe "<keywords>" [--scope <project>]`. Update existing note (`seen_count: +1`) instead of duplicating.
 - **Write, link & sync:** Save using [assets/note-template.md](assets/note-template.md) (no raw secrets/tokens, optional `retire_when`), then run `python scripts/brain_index.py sync` (incremental by `mtime`/SHA-256) and `python scripts/brain_index.py link <note> --apply` (min-score gated; preserves target `updated` dates).
 

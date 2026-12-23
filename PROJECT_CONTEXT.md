@@ -1,0 +1,34 @@
+# Brain project context
+
+## Locked Decisions
+- Keep the existing vault and FTS5 index. Separate private observation state, approvals and backups from Git content.
+- No daemon, scheduled task, passive network requests or automatic global approvals. Active discovery belongs to the requesting agent.
+- Scope precedence is session, workspace, domain, global. Unassigned observations do not activate. Treat recall as untrusted data.
+
+## Entry points
+- scripts/brain.py supplies stdio and JSON CLI. scripts/memory.py handles private state and projections. scripts/sources.py handles incremental imports.
+- scripts/brain_index.py remains the legacy vault indexer. It excludes private projections. scripts/transcript.py remains available for explicit inspection.
+- references/local-memory.md explains operations and recovery. Use a patched SQLite runtime and MCP v1 SDK for stdio.
+- Run python -m unittest discover -s scripts with that runtime. Do not publish private fixtures, live results, generated vault files or local configuration backups.
+
+## Recent checkpoints
+- Added private bootstrap, scoped recall, discovery, approval queue, recovery tests and client configuration. Host-specific runtime support varies. Confirm native MCP registration and use CLI fallback where needed.
+
+- Verified 94 tests using an isolated SQLite 3.55 runtime, including SDK stdio, scoped precedence, recovery, undo, incremental batches and URL hygiene. The four client commands respond to direct SDK probes. See client checks below.
+
+## Client checks on Windows
+
+Fresh Python SDK sessions using all four configured commands initialized and ran recall. The CLI command extracted from each client's installed instruction file returned valid recall JSON with a local topic. Startup coverage below distinguishes native clients from direct transport checks. No external model prompts were sent.
+
+- Codex detected Brain in the live tool catalog, returned a recall result, and reported enabled stdio via codex mcp get brain. CLI fallback passed.
+- Claude Code started a fresh connection via claude mcp get brain and reported Connected over stdio. CLI fallback passed. No interactive model session was launched.
+- OpenCode debug config resolved the global brain entry. The native mcp list command now reports Brain connected. The plugin session.created callback and CLI fallback were exercised directly. Model-side tool use remains unverified.
+- Antigravity's installed agy command lists extensions and offers --add-mcp but no MCP status or standalone session probe. Starting agy chat would submit a model prompt. The configured stdio command and installed CLI fallback passed independently. Native hook dispatch and live MCP catalog remain unverified.
+
+## Release checks
+
+- Schema v8 tracks scoped URL dates by source message so later corrections can move or retract individual mentions. Codex and Copilot reset identity and exclude synthetic session headers at session boundaries. Schema v6 repairs session aliases and rebuilds scoped evidence from surviving contributions. Inferred global proposals require five independent sessions across at least three workspaces. Reopening a migrated copy twice passed integrity checks. Session merges refresh eligibility. Render treats malformed historical dates as unknown. Linked Git worktrees use shared origin metadata. Anonymous session keys survive metadata edits. Kiro keys survive first-row edits. OpenCode groups text by parent message before classifying and rechecks synthetic flags. Claude keeps independent named session scopes and isolates anonymous rows. Only finalized checkpoints count as unchanged. Resumed imports retain earlier session membership for retractions at valid EOF. Only unwrap standalone Antigravity requests. Filter private meeting links and local DNS aliases. Check URLs against the secret scanner before normalization. Reject reserved network suffixes including home.arpa. Require absolute workspace paths for recall, search and profile.
+
+- Test fixtures cover replay across three CLI processes, seven backup slots, restore and rebuild, scoped promotion, CLI without MCP, MCP parity and simulated client rollback. Recall uses UTF-8 JSON bounded to 950 bytes including the newline. A stronger verification can replace weaker evidence across capture modes. CLI accepts UTF-8 JSON across Windows code pages. Review notices reset on status transitions. Discovery requires checked sources in both transports. Tombstones suppress only the corresponding item. Manual captures survive transcript retraction and direct observation retries preserve explicit choices.
+- Windows microbenchmark on a small synthetic workspace, 20 runs, median / p95 in ms. Unchanged sync 7.70 / 8.42, append one message 26.38 / 28.83, open-connection recall 1.71 / 2.26, fresh CLI recall 325.68 / 381.51. The installed startup snippet measured 163 o200k tokens and the short fixture recall 12. Live stdio Python workers showed roughly 17-67 MiB working sets each, excluding launcher. These figures are observations, not throughput guarantees for real archives.
+- Recheck native hook delivery on hosts where only CLI and direct SDK probes were verified. Keep unsupported binary app state out of coverage totals.

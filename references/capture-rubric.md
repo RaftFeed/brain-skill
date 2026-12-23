@@ -33,7 +33,7 @@ Usefulness measures practical value to this user's workflow:
 
 ## 4. Semi-Automatic Capture Flow
 1. During a session, watch for: a valuable URL/tool, a hard-won fix, an explicit user correction, or a key decision.
-2. Ask a **single-line** confirmation before writing: *"Simpan ke Brain? (`<title>` -> `<folder>/`)"*. (If the user invoked `/brain capture`, save directly without extra prompting.)
+2. Save routine qualifying findings silently via brain_capture. Only ask for preference conflicts or global changes. The remaining steps apply to explicit legacy vault operations.
 3. Run `python scripts/brain_index.py dedupe "<title or keywords>" [--scope <project>]` first:
    - If a matching note exists, **update** it (`seen_count: +1`, append new evidence/date) instead of creating a duplicate.
 4. Redact any tokens/passwords (`secret_scan.redact_text` rules), set `scope:` accurately, and write using `assets/note-template.md`. Quote YAML values containing `: ` or leading special characters (`[`, `*`, `#`).
