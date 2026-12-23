@@ -260,13 +260,33 @@ def request(db, rows):
             for t in terms
         ) or (kind != "session" and type(a) != bool):
             raise ValueError("Invalid vocabulary")
+    out = _complete(db, PROMPT, rows)
+    for j, (n, label, note) in enumerate(out):
+        if (
+            n != j
+            or label not in ("kandidat", "cek", "tolak")
+            or not isinstance(note, str)
+        ):
+            raise ValueError("Unexpected output")
+        if (
+            PRIVATE.search(note)
+            or RISK.search(note)
+            or RESTRICTED.search(note)
+            or redact_text(note) != note
+            or re.search(r"[\[\]{}#\x60\n\r|!]", note)
+        ):
+            out[j] = [j, "cek", "Periksa bukti lokal"]
+    return out
+
+
+def _complete(db, prompt, rows):
     payload = {
         "model": MODEL,
         "stream": False,
         "max_tokens": 65536,
         "reasoning_effort": "low",
         "messages": [
-            {"role": "system", "content": PROMPT},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps(rows)},
         ],
     }
@@ -295,21 +315,6 @@ def request(db, rows):
     out = json.loads(s[s.index("{") : s.rindex("}") + 1])["rows"]
     if len(out) != len(rows):
         raise ValueError("Row count")
-    for j, (n, label, note) in enumerate(out):
-        if (
-            n != j
-            or label not in ("kandidat", "cek", "tolak")
-            or not isinstance(note, str)
-        ):
-            raise ValueError("Unexpected output")
-        if (
-            PRIVATE.search(note)
-            or RISK.search(note)
-            or RESTRICTED.search(note)
-            or redact_text(note) != note
-            or re.search(r"[\[\]{}#\x60\n\r|!]", note)
-        ):
-            out[j] = [j, "cek", "Periksa bukti lokal"]
     return out
 
 
@@ -344,9 +349,18 @@ def publish(db):
                 "SELECT url FROM items WHERE status IN ('forgotten','withdrawn','rejected','active')"
             )
         }
+        from discovery_rank import ordered
+
+        scores = {
+            u: (idx, (r + n + k + a) * 2.5)
+            for idx, (u, r, n, k, a, _, _) in enumerate(ordered(db, m.db))
+        }
         groups = {"Kandidat": [], "Perlu diperiksa": [], "Pelajaran per sesi": []}
-        for k, label, note in db.execute(
-            "SELECT key,status,note FROM results WHERE status!='tolak' ORDER BY key"
+        for k, label, note in sorted(
+            db.execute(
+                "SELECT key,status,note FROM results WHERE status!='tolak' ORDER BY key"
+            ),
+            key=lambda row: scores.get(row[0], (len(scores), 0))[0],
         ):
             if k in hidden:
                 continue
@@ -354,7 +368,8 @@ def publish(db):
                 if not canonical(k, True):
                     continue
                 group = "Kandidat" if label == "kandidat" else "Perlu diperiksa"
-                groups[group].append(f"- {note} · <{k}>")
+                prefix = f"**{scores[k][1]:g}** · " if k in scores else ""
+                groups[group].append(f"- {prefix}{note} · <{k}>")
             elif label == "kandidat":
                 groups["Pelajaran per sesi"].append(f"- {note} · {k[:10]}")
         lines = [
@@ -462,12 +477,18 @@ def run(bootstrap=False):
             with closing(connect(ROOT)) as db:
                 report = collect(db, Path.home())
                 atomic(ROOT / "helium-scan.json", json.dumps(report))
+                tasks = jobs(db)
                 process(
                     db,
-                    jobs(db),
+                    tasks,
                     enabled,
                     None if bootstrap or (ROOT / "helium-bootstrap").exists() else 48,
                 )
+                if enabled() and (ROOT / "ranking.enabled").is_file():
+                    from discovery_rank import rescore
+
+                    if rescore(db, ROOT, tasks, limit=48):
+                        publish(db)
                 if not json.loads((ROOT / "helium.json").read_text())["pending"]:
                     (ROOT / "helium-bootstrap").unlink(missing_ok=True)
                 (ROOT / "helium-error.json").unlink(missing_ok=True)

@@ -969,6 +969,10 @@ class Memory:
                 "# Preferences\n\n" + "\n".join(lines),
             )
         inbox = ["# Discovery Inbox", f"Updated {today}"]
+        if (self.root / "helium.db").is_file():
+            from discovery_rank import project
+
+            inbox.extend(project(self))
         if (self.base / "Helium.md").exists():
             inbox.append("[[Brain Local/Helium|Referensi dan pelajaran Helium]]")
         for label, lines in sections.items():
