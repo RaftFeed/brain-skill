@@ -300,6 +300,10 @@ def collect(work, root, project, lines):
     dest.mkdir()
     with writer(root):
         snapshot(root / "memory.db", dest / "memory.db")
+        # Mirror optional recall metadata on the disposable copy, never in grader input.
+        tags = root / "discovery-tags.json"
+        if tags.is_file():
+            shutil.copyfile(tags, dest / tags.name)
         if (root.parent / "brain.db").exists():
             snapshot(root.parent / "brain.db", work / "brain.db")
     if (root / "helium.db").exists():
@@ -361,11 +365,28 @@ def render(record, baseline):
     natural = sum(g[k][0] for k in GROUPS[1:])
     n = sum(g[k][1] for k in GROUPS[1:])
     delta = 100 * (m["hit"] / m["count"] - old["hit"] / old["count"])
+
+    def reference_count(run):
+        return sum(c["observed"][1] for c in run["cases"] if c["check"] == "budget")
+
     lines = [
         "# Brain Health",
         f"{record['date']} · Promptfoo 0.128.0 · lokal · {record['suite'][:8]}",
         f"> **{ratio(natural, n)}** pencarian tanpa nama menemukan domain target di tiga hasil teratas. Pencarian berdasarkan nama berhasil {ratio(*g[GROUPS[0]])}.",
         f"Pengujian pada salinan lokal workspace Brain. Sebanyak {len(record['cases'])} pemeriksaan, tanpa panggilan model.",
+        "## Prioritas kualitas",
+        "| Pengujian | Baseline | Terbaru |\n|---|---:|---:|\n"
+        + "\n".join(
+            f"| {key} | {ratio(*old['groups'][key])} | {ratio(*g[key])} |"
+            for key in (
+                "Tanpa hasil palsu",
+                "Preferensi eksplisit",
+                "Instruksi sementara",
+            )
+            if key in g and key in old["groups"]
+        )
+        + f"\n| Referensi yang dikembalikan | {reference_count(baseline)} | {reference_count(record)} |"
+        + f"\n| Respons terbesar dalam byte | {old['largest']} | {m['largest']} |",
         "## Pencarian referensi",
         "| Ukuran | Baseline | Terbaru |\n|---|---:|---:|\n"
         + "\n".join(
@@ -381,7 +402,13 @@ def render(record, baseline):
         + "\n".join(
             f"| {k} | {ratio(*old['groups'][k]) if k in old['groups'] else 'n/a'} | {ratio(*v)} |"
             for k, v in g.items()
-            if k not in GROUPS
+            if k
+            not in (
+                *GROUPS,
+                "Tanpa hasil palsu",
+                "Preferensi eksplisit",
+                "Instruksi sementara",
+            )
         ),
         f"## Kasus yang belum lulus ({len(misses)})",
     ]

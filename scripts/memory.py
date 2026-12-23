@@ -43,11 +43,21 @@ RULES = {
     },
     "browser": {"brave": "Prefer Brave", "chrome": "Prefer Chrome"},
 }
+LANGUAGE_ACTION = r"(?:pakai|pake|gunakan|(?:jawab|balas|tulis)(?:nya)? (?:dengan|dalam|pakai|pake)|use|reply in|respond in)"
+RESPONSE = r"(?:jawab|jelasin|balas|jawaban|penjelasan|respon(?:se?)?|balasan|replies|answers?|responses)(?:nya)? (?:yang )?(?:lebih )?"
+BROWSER_ACTION = r"(?:pakai|pake|gunakan|use) (?:browser )?"
+SCOPE_PREFIX = r"(?:(?:di |untuk )?(?P<scope>project ini|workspace ini|semua project|semua workspace)[, ]+)?"
+STANDARD_PREFIX = r"(?:(?P<durable>aku lebih suka|selalu|mulai sekarang|i prefer) |(?:tolong|please) )?"
+NATURAL_PREFIX = (
+    r"(?:(?P<durable>(?:aku|saya) (?:lebih )?suka|selalu|mulai sekarang|ke depannya|"
+    r"i prefer|always|from now on),? (?:tolong |please )?|(?:tolong|please) )?"
+)
 SIGNALS = {
-    "language id": r"(?:pakai|pake|gunakan|jawab dengan|use) (?:bahasa indonesia|indonesian)",
-    "language en": r"(?:pakai|pake|gunakan|jawab dengan|use) (?:bahasa inggris|english)",
-    "verbosity short": r"(?:jawab|jelasin|jawaban|penjelasan)(?:nya)? (?:lebih )?(?:singkat|ringkas|concise)",
-    "verbosity detail": r"(?:jawab|jelasin|jawaban|penjelasan)(?:nya)? (?:lebih )?(?:detail|rinci)",
+    "language id": LANGUAGE_ACTION + r" (?:bahasa indonesia|indonesian)",
+    "language en": LANGUAGE_ACTION + r" (?:bahasa inggris|english)",
+    "verbosity short": RESPONSE
+    + r"(?:singkat|ringkas|pendek|padat|concise|short|brief)(?:,? (?:dan )?(?:langsung ke (?:inti|poin)(?:nya)?|to the point))?",
+    "verbosity detail": RESPONSE + r"(?:detail|rinci|mendetail|terperinci|detailed)",
     "dependencies none": r"(?:jangan (?:tambah|pakai)(?:in)? (?:npm )?dependenc(?:y|ies)|no new dependencies)",
     "dependencies minimal": r"(?:minimal|minimize|minimalkan) dependenc(?:y|ies)",
     "style minimal": r"(?:desain|ui|layout|design)(?:nya)? (?:yang )?(?:minimalis|clean|minimal)",
@@ -58,8 +68,8 @@ SIGNALS = {
     "coding test": r"(?:jalankan|run|lakukan) (?:tests?|pengujian|testing)",
     "workflow autonomous": r"(?:langsung (?:kerjain|eksekusi|implementasikan)|lanjut sampai selesai)",
     "workflow parallel": r"(?:pakai|gunakan|use) (?:multi[- ]?|sub[- ]?)agents?",
-    "browser brave": r"(?:pakai|pake|gunakan|use) brave",
-    "browser chrome": r"(?:pakai|gunakan|use) chrome",
+    "browser brave": BROWSER_ACTION + r"brave(?: browser)?",
+    "browser chrome": BROWSER_ACTION + r"chrome(?: browser)?",
 }
 PRIVATE = re.compile(
     r"(?i)@|token|api.?key|secret|password|passwd|authorization|bearer|cookie|private.key|sessionid|localhost|client.?id|credential|[\\<>]|(?:\d[ -]?){13,}|[A-Za-z0-9_+/=-]{38,}"
@@ -132,6 +142,69 @@ def clean(s, limit=240):
     ):
         raise ValueError("Use plain summaries")
     return s.strip()
+
+
+# Automatic recall is conservative. Explicit search still exposes broad FTS hits.
+FILLER_WORDS = (
+    "yang ini itu di ke dari pada dan atau dengan dalam untuk ada cari mau saya aku "
+    "bisa gimana cara pakai pake sama lewat buat tolong apakah apa lagi dong aja "
+    "my me which can what where please find want some across"
+)
+FILLER = brain_index.OR_STOPWORDS | frozenset(FILLER_WORDS.split())
+GENERIC_WORDS = (
+    "paper article data website web tool tools model project proyek aplikasi "
+    "reference referensi system sistem user research design desain ai ui"
+)
+GENERIC = frozenset(GENERIC_WORDS.split())
+CONCEPT = {
+    "jurnal": "paper",
+    "makalah": "paper",
+    "penelitian": "research",
+    "riset": "research",
+    "desain": "design",
+    "sistem": "system",
+    "referensi": "reference",
+    "warna": "color",
+    "palet": "palette",
+}
+
+
+def recall_terms(text):
+    return {
+        CONCEPT.get(t, t)
+        for t in re.findall(r"\w+", text.casefold())
+        if t not in FILLER
+    }
+
+
+def relevant_hits(query, hits, root):
+    terms = recall_terms(query[:250])
+    if not terms:
+        return []
+    tags = {}
+    path = root / "discovery-tags.json"
+    if any(hit.get("url") for hit in hits) and path.is_file():
+        try:
+            meta = json.loads(path.read_text(encoding="utf8"))
+            if isinstance(meta, dict):
+                tags = meta
+        except (ValueError, OSError):
+            pass
+    accepted = []
+    for hit in hits:
+        title = recall_terms(hit.get("title", ""))
+        text = recall_terms(hit.get("reason", ""))
+        extra = tags.get(hit.get("url"), "")
+        keywords = recall_terms(extra) if isinstance(extra, str) else set()
+        overlap = terms & (title | text | keywords)
+        # A lone generic match or body-only mention in a long note is weak evidence.
+        if (
+            len(overlap) >= 2
+            or (overlap and len(terms) == 1)
+            or ((overlap - GENERIC) & (title | keywords))
+        ):
+            accepted.append(hit)
+    return accepted
 
 
 def canonical(url, passive=False):
@@ -732,24 +805,23 @@ class Memory:
             )
         ):
             return
-        line = body.lower().strip(".! ")
+        line = " ".join(body.lower().strip(".! ").split())
         if not line or line.startswith(("'", "“", "-", "#", "/")):
             return
         for key, pattern in SIGNALS.items():
+            # Broader durable phrasing is limited to communication and browser choices.
+            prefix = (
+                NATURAL_PREFIX
+                if key.startswith(("language ", "browser ", "verbosity "))
+                else STANDARD_PREFIX
+            )
             hit = re.fullmatch(
-                r"(?:(?:di |untuk )?(project ini|workspace ini|semua project|semua workspace)[, ]+)?(?:(aku lebih suka|selalu|mulai sekarang|i prefer|tolong|please) )?"
-                + pattern
-                + r"(?: aja| ya| dong| please)?",
+                SCOPE_PREFIX + prefix + pattern + r"(?: aja| ya| dong| please)?",
                 line,
             )
             if hit:
-                target = "global" if (hit[1] or "").startswith("semua") else scope
-                explicit = hit[2] in (
-                    "selalu",
-                    "mulai sekarang",
-                    "aku lebih suka",
-                    "i prefer",
-                )
+                target = "global" if (hit["scope"] or "").startswith("semua") else scope
+                explicit = bool(hit["durable"])
                 if target == "global" and not explicit:
                     target = scope
                 ident = self.prefer(target, *key.split(), sid, explicit, when)
@@ -1169,6 +1241,8 @@ class Memory:
                 suggestion = hint(self.root, local, query)
                 if suggestion:
                     hits.insert(min(2, len(hits)), suggestion)
+            if query:
+                hits = relevant_hits(query, hits, self.root)
             for r in hits[:3]:
                 ref = {
                     k: v[:180]
