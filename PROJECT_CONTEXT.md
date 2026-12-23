@@ -12,6 +12,7 @@
 - Run python -m unittest discover -s scripts with that runtime. Do not publish private fixtures, live results, generated vault files or local configuration backups.
 
 ## Recent checkpoints
+- Aligned SKILL.md and the capture rubric with direct MCP recall, CLI fallback and silent medium/high capture. Only explicit vault work uses the legacy Markdown workflow. All 94 tests passed.
 - Added private bootstrap, scoped recall, discovery, approval queue, recovery tests and client configuration. Host-specific runtime support varies. Confirm native MCP registration and use CLI fallback where needed.
 
 - Verified 94 tests using an isolated SQLite 3.55 runtime, including SDK stdio, scoped precedence, recovery, undo, incremental batches and URL hygiene. The four client commands respond to direct SDK probes. See client checks below.

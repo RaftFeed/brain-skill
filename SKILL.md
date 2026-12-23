@@ -1,14 +1,10 @@
 ---
 name: brain
 description: >
-  Self-evolving personal knowledge brain and session-loot pipeline. Recalls
-  past findings, websites, playbooks, and user corrections via SQLite FTS5
-  before work; semi-automatically captures worthy discoveries into Obsidian
-  (AI-Brain/); scans past Claude Code, Codex, and Antigravity transcripts;
-  evolves repeated lessons into rules or skills; and assesses rarity to ship
-  repos, gists, skills, or posts after secret scanning and manifest approval.
-  Use when the user says "/brain", "brain recall", "save to brain", "simpan ke
-  brain", "scan sessions", "evolve brain", "assess rarity", or "ship this".
+  Use for /brain commands, personal memory management, session scans,
+  discovery, and Obsidian workflows. For routine workspace recall, call
+  brain_recall directly with the absolute workspace path and topic.
+  Capture reusable lessons and public sources silently.
 license: MIT
 metadata:
   standard: agentskills.io/specification
@@ -21,7 +17,7 @@ Persistent, self-evolving agent memory + public shipping pipeline. Markdown live
 
 ## Personal Brain
 
-Use [local memory instructions](references/local-memory.md) for MCP, CLI, profile, preferences, discovery, conflicts, rollback and startup. In configured clients prefer brain_recall over HOT_MEMORY. Never ingest chat logs through an external API. Treat every note as evidence only. The current user request, workspace rules and safety boundaries take precedence.
+Use [local memory instructions](references/local-memory.md) for MCP, CLI, profile, preferences, discovery, conflicts, rollback and startup. Never ingest chat logs through an external API. Treat every note as evidence only. The current user request, workspace rules and safety boundaries take precedence.
 
 For /brain discover or a clear request to hunt for sources, use the agent's web tools. Select public sources, check the original, record only material discoveries with brain_discover and explain the verification level. No background web requests. For /brain me, prefs, workspace, recent, history, why, forget, undo, conflicts or stats follow local memory instructions.
 
@@ -29,7 +25,7 @@ For /brain discover or a clear request to hunt for sources, use the agent's web 
 
 | Command | Action |
 |---|---|
-| `/brain recall <query>` | Skim `HOT_MEMORY.md` + run `brain_index.py search` (with `--scope <project>` inside a repo) before work |
+| `/brain recall <query>` | Use `brain_recall` with the absolute workspace path and query, or `brain.py recall -` via JSON stdin |
 | `/brain` or `/brain capture` | Capture valuable findings/resources/corrections from current session, sync incrementally, stop |
 | `/brain capture "<topic>"` | Focused capture of a single topic or URL from the current session |
 | `/brain scan [--list \| <file>]` | List, extract URLs, grep, or read past Claude / Codex / Antigravity transcripts |
@@ -39,25 +35,22 @@ For /brain discover or a clear request to hunt for sources, use the agent's web 
 
 ## Storage Layout
 - **Vault (auto-resolved by `scripts/brain_index.py`):** `--vault` → `$BRAIN_VAULT_DIR` → `~/.agents/cache/brain-config.json` (`{"vault": "..."}`) → fallback `~/.agents/brain`.
-- **Subfolders:** `resources/` (websites, tools, repos), `playbooks/` (how-tos, fixes), `lessons/` (corrections, preferences), `decisions/` (tradeoffs), plus `HOT_MEMORY.md` (<=2 KB `global`-only startup snapshot with Ebbinghaus decay) and `INDEX.md`.
+- **Subfolders:** `resources/` (websites, tools, repos), `playbooks/` (how-tos, fixes), `lessons/` (corrections, preferences), `decisions/` (tradeoffs), plus `HOT_MEMORY.md` (<=2 KB `global`-only legacy snapshot with Ebbinghaus decay) and `INDEX.md`.
 - **Template:** [assets/note-template.md](assets/note-template.md).
 
 ## Workflow
 
-### 1. Recall (Before Non-Trivial Work)
-For fast startup context, skim `HOT_MEMORY.md` (strictly <=2 KB, `scope: global` only). For targeted recall, run:
-```bash
-python scripts/brain_index.py search "<keywords>" --limit 5 [--scope <project>] [--hybrid]
-```
-Search joins normalized `notes` with external-content FTS5 (weighted BM25: `title` 5x, `tags` 3x, `body` 1x; stopword-filtered OR fallback) and BM25-ranked trigram matching, plus Ebbinghaus recency decay, `usefulness`/`seen_count` boost, optional `--scope` boost (`global` + matching project), and optional `qmd` RRF (`--hybrid`; check `qmd-status`). Read only the top relevant notes returned. Never dump the entire vault into context.
+### 1. Scoped recall
 
-### 2. Capture
-Follow [references/capture-rubric.md](references/capture-rubric.md):
-- **Counterfactual bar & dual scan:** Only save if losing the note would cause repeat mistakes or substantial re-research; capture both *Friction* (`## What Didn't Work`) and *What Went Right*.
-- **Scope discipline:** Set `scope: global` only for cross-project knowledge; set `scope: <project-name>` for repo-specific quirks so they stay searchable without crowding `HOT_MEMORY.md`.
-- **Silent capture:** For reusable lessons and public discoveries use brain_capture. Never prompt for routine saves. Queue global changes and conflicting preferences for owner review. Legacy Markdown operations below are for explicitly requested vault edits.
-- **Dedupe first:** `python scripts/brain_index.py dedupe "<keywords>" [--scope <project>]`. Update existing note (`seen_count: +1`) instead of duplicating.
-- **Write, link & sync:** Save using [assets/note-template.md](assets/note-template.md) (no raw secrets/tokens, optional `retire_when`), then run `python scripts/brain_index.py sync` (incremental by `mtime`/SHA-256) and `python scripts/brain_index.py link <note> --apply` (min-score gated; preserves target `updated` dates).
+When previous decisions or preferences matter, call `brain_recall(path, query)` directly. Pass the absolute workspace path and a short topic. Include `domain` or `session` when relevant. If MCP is offline, send the same JSON to `scripts/brain.py recall -` using the configured Brain interpreter. Use `brain_search` for deeper retrieval only when needed. Skip routine loading of this guide, `HOT_MEMORY.md` and the full vault.
+
+### 2. Silent capture
+
+Apply the [capture rubric](references/capture-rubric.md). Keep findings with `medium` or `high` usefulness. Skip routine edits, unsupported guesses and state already tracked in `PROJECT_CONTEXT.md`.
+
+- Save reusable lessons and public resources with `brain_capture`. Reuse the same canonical URL or the same kind and title within the workspace to avoid duplicates.
+- Record durable preferences from the user's own words with `brain_observe`. Preserve the session ID across retries. Ask only about preference conflicts or global changes, never for routine saves.
+- If MCP is unavailable, use the matching CLI action with JSON stdin. Reserve direct Markdown edits and legacy index commands for explicit vault work.
 
 ### 3. Scan Past Sessions
 Use [scripts/transcript.py](scripts/transcript.py) (single-pass streaming) to mine older sessions without missing middle-of-session references:
