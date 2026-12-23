@@ -41,4 +41,4 @@ Inputs include canonical URLs from Helium, local captures and active global reso
 - Rarity estimates topic specificity from local evidence. Web popularity is unknown.
 - Applicability estimates how readily the idea could be tried. A citation warning sets this dimension to zero.
 
-Ties prefer relevance, applicability, rarity and URL in order. Automatic rejections remain visible only for audit in the complete ranking. Explicitly forgotten, rejected or withdrawn links remain hidden unless independently active. Scores never approve a discovery or preference.
+Ties prefer relevance, applicability, rarity and URL in order. The Inbox and category views show every visible discovery strictly above 50. Previous automatic rejections above that threshold are flagged for review without changing the underlying decision. The full ranking preserves every score and original label. Niche websites require rarity and applicability of at least 6 each. Niche research requires rarity of at least 8. Explicitly forgotten, rejected or withdrawn links remain hidden unless independently active. Scores never approve a discovery or preference.

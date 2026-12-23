@@ -60,11 +60,47 @@ class Ranking(unittest.TestCase):
         self.assertEqual(len(r.ordered(self.db, self.m.db)), 1)
         self._complete.assert_called_once()
 
+    def test_inbox_threshold_and_niche_sites(self):
+        r.rescore(self.db, self.root, self.tasks)
+        with self.db:
+            for i in range(13):
+                url = f"https://example.org/topic/{i}"
+                self.db.execute(
+                    "INSERT INTO scores VALUES(?,?,?,?,?,?,?,?)",
+                    (
+                        url,
+                        "sig",
+                        "vault",
+                        5,
+                        5,
+                        6,
+                        4 if i == 0 else 5 if i == 1 else 6,
+                        "Reference",
+                    ),
+                )
+        self.m.render()
+        inbox = (self.m.vault / "Discovery Inbox.md").read_text(encoding="utf8")
+        ranking = (self.m.base / "Discovery Ranking.md").read_text(encoding="utf8")
+        self.assertNotIn("topic/0)", inbox)
+        self.assertIn("topic/0)", ranking)
+        self.assertIn("topic/1)", inbox)
+        self.assertEqual(inbox.count("https://example.org/topic/"), 12)
+        niche = ranking.split("## Website niche dan berguna")[1].split("## ")[0]
+        self.assertEqual(niche.count("https://example.org/topic/"), 11)
+        self.assertNotIn("topic/1)", niche)
+        self.assertNotIn("github.com", niche)
+
     def test_scope_and_status(self):
         r.rescore(self.db, self.root, self.tasks)
         with self.db:
             self.db.execute("UPDATE results SET status='tolak'")
+            self.db.execute(
+                "UPDATE scores SET relevance=0 WHERE url=?", (self.urls[0],)
+            )
         self.m.render()
+        inbox = (self.m.vault / "Discovery Inbox.md").read_text(encoding="utf8")
+        self.assertIn(self.urls[1], inbox)
+        self.assertIn("| cek ulang |", inbox)
         self.assertNotIn(
             self.urls[0],
             (self.m.vault / "Discovery Inbox.md").read_text(encoding="utf8"),

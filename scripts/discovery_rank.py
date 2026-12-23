@@ -269,6 +269,13 @@ def ordered(db, memory):
     return result
 
 
+PAPER_HOSTS = {"doi.org", "arxiv.org", "aclanthology.org"}
+
+
+def score(r, n, k, a):
+    return (r + n + k + a) * 2.5
+
+
 def table(rows):
     lines = [
         "| # | Skor | Discovery | R | N | K | A | Status |",
@@ -284,7 +291,7 @@ def table(rows):
         title = re.sub(r"\bsqlite\b", "SQLite", title, flags=re.IGNORECASE)
         title = title[:1].upper() + title[1:]
         source = url[8:] if len(url) < 70 else url[8:33] + "…" + url[-24:]
-        total = (r + n + k + a) * 2.5
+        total = score(r, n, k, a)
         lines.append(
             f"| {i} | **{total:g}** | [{title}]({url}) · {source} | {r} | {n} | {k} | {a} | {status} |"
         )
@@ -302,49 +309,52 @@ def project(memory):
         if file.exists():
             memory.generate(file, "# Discovery Ranking\n\nBelum ada hasil.")
         return []
-    reviewed = [row for row in rows if row[-1] != "tolak"]
+    picked = [
+        (*row[:-1], "cek ulang") if row[-1] == "tolak" else row
+        for row in rows
+        if score(*row[1:5]) > 50
+    ]
+    papers = [row for row in picked if urlsplit(row[0]).hostname in PAPER_HOSTS]
+    sites = [
+        row
+        for row in picked
+        if urlsplit(row[0]).hostname not in PAPER_HOSTS | {"github.com"}
+    ]
+    niche_sites = [row for row in sites if row[3] >= 6 and row[4] >= 6]
+    niche_papers = [row for row in papers if row[3] >= 8]
     legend = (
         "Skor 0–100. Tiap dimensi bernilai 0–10 dengan bobot 25%. "
         "**R** relevansi dengan minatmu · **N** kebaruan dibanding entri lain · "
         "**K** perkiraan kelangkaan · **A** kemudahan penerapan."
     )
-    lines = [
-        "# Discovery Ranking",
-        legend,
+    info = "Pilihan mencakup semua skor di atas 50. Label **cek ulang** menandai penolakan otomatis sebelumnya. Status asli tetap ada di peringkat lengkap."
+    lines = ["# Discovery Ranking", legend, info]
+    links = []
+    for title, matches, description in [
         (
-            "Skor mengukur potensi dari konteks lokal. Judul ringkas dan kelangkaan merupakan perkiraan. Status lama tetap berlaku. "
-            "Entri berstatus tolak ditampilkan untuk audit dan tidak masuk pilihan utama."
+            "Website niche dan berguna",
+            niche_sites,
+            "Kelangkaan dan kemudahan penerapan masing-masing minimal 6.",
         ),
-    ]
-    for title, hosts in [
-        ("Paper dan DOI", {"arxiv.org", "doi.org", "aclanthology.org"}),
-        ("Website dan dataset", set()),
+        ("Riset niche", niche_papers, "Kelangkaan minimal 8."),
+        ("Website dan dataset", sites, ""),
+        ("Paper dan DOI", papers, ""),
     ]:
-        matches = [
-            row
-            for row in reviewed
-            if (
-                urlsplit(row[0]).hostname in hosts
-                if hosts
-                else urlsplit(row[0]).hostname
-                not in {"github.com", "arxiv.org", "doi.org", "aclanthology.org"}
-            )
-        ]
         if matches:
-            lines.extend(["## " + title, table(matches[:10])])
-    niche = [
-        row
-        for row in reviewed
-        if row[3] >= 8
-        and urlsplit(row[0]).hostname in {"arxiv.org", "doi.org", "aclanthology.org"}
-    ]
-    if niche:
-        lines.extend(["## Riset niche · kelangkaan minimal 8", table(niche)])
+            links.append(
+                f"[[Brain Local/Discovery Ranking#{title}|{title} ({len(matches)})]]"
+            )
+            lines.append("## " + title)
+            if description:
+                lines.append(description)
+            lines.append(table(matches))
     lines.extend([f"## Seluruh peringkat ({len(rows)})", table(rows)])
     memory.generate(file, "\n\n".join(lines))
+    links.append("[[Brain Local/Discovery Ranking|Semua skor]]")
     return [
-        "## Paling menarik",
+        f"## Paling menarik · skor di atas 50 ({len(picked)})",
+        " · ".join(links),
         legend,
-        table(reviewed[:10]),
-        "[[Brain Local/Discovery Ranking|Lihat semua skor, paper, dan website]]",
+        info,
+        table(picked) if picked else "Belum ada discovery di atas 50.",
     ]
