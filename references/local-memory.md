@@ -42,3 +42,24 @@ Inputs include canonical URLs from Helium, local captures and active global reso
 - Applicability estimates how readily the idea could be tried. A citation warning sets this dimension to zero.
 
 Ties prefer relevance, applicability, rarity and URL in order. The Inbox and category views show every visible discovery strictly above 50. Previous automatic rejections above that threshold are flagged for review without changing the underlying decision. The full ranking preserves every score and original label. Niche websites require rarity and applicability of at least 6 each. Niche research requires rarity of at least 8. Explicitly forgotten, rejected or withdrawn links remain hidden unless independently active. Scores never approve a discovery or preference.
+
+### Brain Health benchmark
+
+Run the following from the Brain repository. The optional Promptfoo runner is isolated from startup, MCP, capture and sync. Use Node 24.15 or later in the 24.x line and the patched Brain Python. Install once outside Git.
+
+~~~powershell
+npm install --prefix "$HOME/.agents/cache/brain-promptfoo" --no-audit --no-fund --save-exact promptfoo@0.128.0
+& "$HOME/.agents/cache/brain-runtime/Scripts/python.exe" scripts/health.py
+~~~
+
+Before the first run create a private UTF-8 file health-cases.txt in ~/.agents/cache/brain-local. Each nonempty row has four pipe-separated fields, one row per distinct active target domain. Use public labels and deliberately composed questions, never transcripts or personal data. Example format for a hypothetical indexed reference follows.
+
+~~~text
+example.org|Example Charts|pilih grafik untuk data|choose a chart for my data
+~~~
+
+Optional health-ranking.txt rows compare a preferred public URL to a routine one, separated by a pipe, both canonical with https:// omitted. Each must have an existing score. Both fixture files are local. Only include safe examples suitable for display in the private vault. Keep Brain Local excluded from sharing.
+
+The script snapshots the databases into a temporary directory. It exercises real recall for the repository workspace and uses separate synthetic workspaces for preference and isolation checks. It validates queued signal formats with a stub at the model boundary. The Promptfoo JS provider replays only anonymous numeric and boolean observations with local assertions. It receives no prompts from the archive, fixture text, API keys or reference text. Telemetry, update checks, result persistence and caching are disabled. No model is invoked. Timings cover Python recall with an open connection, excluding setup and MCP overhead.
+
+Read Brain Local/Brain Health.md in Obsidian. The first complete run for each fixture signature is retained under evaluations/baseline-<signature>.json and subsequent runs update evaluations/latest.json. Change the suite version when changing grading semantics. The live corpus may drift across runs. A missing domain is counted as a miss. Failed expectations are reported in the dashboard and do not cause a process error. Incomplete evaluations abort before publication. No automatic tuning or preference changes occur.

@@ -12,12 +12,11 @@
 - Run python -m unittest discover -s scripts with that runtime. Do not publish private fixtures, live results, generated vault files or local configuration backups.
 
 ## Recent checkpoints
+- scripts/health.py runs a manual, offline Promptfoo replay on disposable SQLite snapshots. See references/local-memory.md for local fixtures and Brain Health. Repeated baseline checks produced identical verdicts. All 108 unit tests passed. No production recall or scoring changes.
 - Optional discovery_rank.py caches four equal-weight dimensions for canonical discoveries in helium.db. The Inbox includes all visible scores above 50 and links to niche sites and research without activating entries. Run tests with the patched Brain interpreter. No personal tags or ranking output belong in Git.
 - Optional scripts/helium.py uses independent scan cursors and a SQLite review queue. Session-start workers run after ordinary sync. A workspace hint is unverified evidence and cannot activate preferences. See references/local-memory.md for activation, limits and recovery.
 - Aligned SKILL.md and the capture rubric with direct MCP recall, CLI fallback and silent medium/high capture. Only explicit vault work uses the legacy Markdown workflow. All 94 tests passed.
 - Added private bootstrap, scoped recall, discovery, approval queue, recovery tests and client configuration. Host-specific runtime support varies. Confirm native MCP registration and use CLI fallback where needed.
-
-- Verified 94 tests using an isolated SQLite 3.55 runtime, including SDK stdio, scoped precedence, recovery, undo, incremental batches and URL hygiene. The four client commands respond to direct SDK probes. See client checks below.
 
 ## Client checks on Windows
 
