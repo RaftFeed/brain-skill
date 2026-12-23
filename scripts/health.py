@@ -23,6 +23,8 @@ from sources import digest, workspace
 REPO = Path(__file__).resolve().parents[1]
 ROOT = Path.home() / ".agents/cache/brain-local"
 GROUPS = ("Nama sumber", "Bahasa Indonesia", "Bahasa Inggris")
+EXTRA_GROUPS = ("Parafrasa Indonesia", "Parafrasa Inggris", "Campuran")
+BLIND_GROUPS = ("Uji terpisah Indonesia", "Uji terpisah Inggris")
 NEGATIVE = (
     "budidaya anggrek dendrobium",
     "tuning biola barok",
@@ -89,7 +91,7 @@ def rank(hits, host):
     )
 
 
-def retrieval(m, project, lines, cases):
+def retrieval(m, project, lines, cases, extra=()):
     scope = workspace(str(project))
     active = {
         urlsplit(row[0]).hostname
@@ -98,35 +100,69 @@ def retrieval(m, project, lines, cases):
             (scope,),
         )
     }
-    seen = set()
+    targets = {}
+    questions = []
+    negatives = list(NEGATIVE)
     for line in lines:
         host, name, id_query, en_query = line.split("|")
-        if host in seen or not all((host, name, id_query, en_query)):
+        if host in targets or not all((host, name, id_query, en_query)):
             raise ValueError("Invalid reference fixture")
-        seen.add(host)
-        for group, q in zip(GROUPS, (name, id_query, en_query), strict=True):
-            t = time.perf_counter()
-            result = m.read("recall", str(project), query=q)
-            ms = (time.perf_counter() - t) * 1000
-            hits = result["references"]
-            pos = rank(hits, host)
-            add(
-                cases,
-                group,
-                pos,
-                check="rank",
-                target=name,
-                query=q,
-                ms=ms,
-                available=host in active,
+        targets[host] = name
+        questions.extend(
+            (host, g, q)
+            for g, q in zip(GROUPS, (name, id_query, en_query), strict=True)
+        )
+    for line in extra:
+        host, *queries = line.split("|")
+        if host == "-" and len(queries) == 1:
+            negatives.extend(queries)
+        elif (
+            host.startswith("+")
+            and host[1:] in targets
+            and len(queries) == len(BLIND_GROUPS)
+        ):
+            questions.extend(
+                (host[1:], g, q) for g, q in zip(BLIND_GROUPS, queries, strict=True)
             )
-            add(
-                cases,
-                "Batas konteks",
-                [len(json.dumps(result, ensure_ascii=False).encode()) + 1, len(hits)],
-                check="budget",
+        elif host in targets and len(queries) == len(EXTRA_GROUPS):
+            questions.extend(
+                (host, g, q) for g, q in zip(EXTRA_GROUPS, queries, strict=True)
             )
-    for q in NEGATIVE:
+        else:
+            raise ValueError("Invalid extra fixture")
+    additions = [q.strip().casefold() for line in extra for q in line.split("|")[1:]]
+    original = {q.strip().casefold() for q in NEGATIVE}
+    original.update(q.strip().casefold() for line in lines for q in line.split("|")[1:])
+    if (
+        not all(additions)
+        or len(set(additions)) != len(additions)
+        or original.intersection(additions)
+    ):
+        raise ValueError("Empty or duplicate extra evaluation query")
+    for host, group, q in questions:
+        name = targets[host]
+        t = time.perf_counter()
+        result = m.read("recall", str(project), query=q)
+        ms = (time.perf_counter() - t) * 1000
+        hits = result["references"]
+        pos = rank(hits, host)
+        add(
+            cases,
+            group,
+            pos,
+            check="rank",
+            target=name,
+            query=q,
+            ms=ms,
+            available=host in active,
+        )
+        add(
+            cases,
+            "Batas konteks",
+            [len(json.dumps(result, ensure_ascii=False).encode()) + 1, len(hits)],
+            check="budget",
+        )
+    for q in negatives:
         add(
             cases,
             "Tanpa hasil palsu",
@@ -295,7 +331,7 @@ def metrics(cases):
     }
 
 
-def collect(work, root, project, lines):
+def collect(work, root, project, lines, extra=()):
     dest = work / "cache"
     dest.mkdir()
     with writer(root):
@@ -312,7 +348,7 @@ def collect(work, root, project, lines):
             (dest / "helium.enabled").touch()
     cases = []
     with closing(Memory(dest, work / "vault", work)) as m:
-        retrieval(m, project, lines, cases)
+        retrieval(m, project, lines, cases, extra)
     if (dest / "helium.db").exists():
         with closing(helium.connect(dest)) as db:
             tasks = helium.jobs(db)
@@ -362,18 +398,38 @@ def render(record, baseline):
     g = m["groups"]
     old = baseline["metrics"]
     misses = [c for c in record["cases"] if not c["pass"]]
-    natural = sum(g[k][0] for k in GROUPS[1:])
-    n = sum(g[k][1] for k in GROUPS[1:])
+    groups = GROUPS + tuple(k for k in EXTRA_GROUPS + BLIND_GROUPS if k in g)
+    natural = sum(g[k][0] for k in groups[1:])
+    n = sum(g[k][1] for k in groups[1:])
     delta = 100 * (m["hit"] / m["count"] - old["hit"] / old["count"])
 
     def reference_count(run):
         return sum(c["observed"][1] for c in run["cases"] if c["check"] == "budget")
+
+    def total_bytes(run):
+        return sum(c["observed"][0] for c in run["cases"] if c["check"] == "budget")
+
+    def segment(run, names):
+        rows = [c for c in run["cases"] if c["group"] in names]
+        return ratio(sum(c["pass"] for c in rows), len(rows)) if rows else "n/a"
 
     lines = [
         "# Brain Health",
         f"{record['date']} · Promptfoo 0.128.0 · lokal · {record['suite'][:8]}",
         f"> **{ratio(natural, n)}** pencarian tanpa nama menemukan domain target di tiga hasil teratas. Pencarian berdasarkan nama berhasil {ratio(*g[GROUPS[0]])}.",
         f"Pengujian pada salinan lokal workspace Brain. Sebanyak {len(record['cases'])} pemeriksaan, tanpa panggilan model.",
+        "## Perbandingan pada pertanyaan yang sama",
+        "| Hit@3 | Baseline | Terbaru |\n|---|---:|---:|\n"
+        + "\n".join(
+            f"| {label} | {segment(baseline, names)} | {segment(record, names)} |"
+            for label, names in [
+                ("Dataset awal", GROUPS),
+                ("Parafrasa tambahan", EXTRA_GROUPS),
+                ("Uji terpisah", BLIND_GROUPS),
+                ("Semua tanpa nama", groups[1:]),
+            ]
+            if names[0] in g
+        ),
         "## Prioritas kualitas",
         "| Pengujian | Baseline | Terbaru |\n|---|---:|---:|\n"
         + "\n".join(
@@ -386,17 +442,21 @@ def render(record, baseline):
             if key in g and key in old["groups"]
         )
         + f"\n| Referensi yang dikembalikan | {reference_count(baseline)} | {reference_count(record)} |"
+        + f"\n| Total byte pencarian bertarget | {total_bytes(baseline)} | {total_bytes(record)} |"
         + f"\n| Respons terbesar dalam byte | {old['largest']} | {m['largest']} |",
         "## Pencarian referensi",
         "| Ukuran | Baseline | Terbaru |\n|---|---:|---:|\n"
         + "\n".join(
-            f"| {k} | {ratio(*old['groups'][k])} | {ratio(*g[k])} |" for k in GROUPS
+            f"| {k} | {ratio(*old['groups'][k])} | {ratio(*g[k])} |" for k in groups
         )
         + f"\n| Hit@3 | {ratio(old['hit'], old['count'])} | {ratio(m['hit'], m['count'])} |"
         + f"\n| Top 1 | {ratio(old['first'], old['count'])} | {ratio(m['first'], m['count'])} |"
         + f"\n| MRR@3 | {old['mrr']:.3f} | {m['mrr']:.3f} |",
         f"Perubahan Hit@3 sejak {baseline['date']} sebesar {delta:+.1f} poin persentase. Domain target di luar cakupan aktif saat ini sebanyak {m['missing']}.",
         f"Waktu recall median **{m['median']:.1f} ms**, p95 **{m['p95']:.1f} ms** pada koneksi lokal terbuka. Respons terbesar **{m['largest']} byte** termasuk baris baru.",
+        f"Baseline menggunakan versi {baseline.get('revision', 'lama')}, median {old['median']:.1f} ms dan p95 {old['p95']:.1f} ms. Uji terpisah memakai pertanyaan sintetis untuk domain yang sama. Label domain bisa ambigu. Hasil bukan estimasi untuk seluruh koleksi."
+        if BLIND_GROUPS[0] in g
+        else "",
         "## Pemeriksaan lain",
         "| Pemeriksaan | Baseline | Terbaru |\n|---|---:|---:|\n"
         + "\n".join(
@@ -404,7 +464,7 @@ def render(record, baseline):
             for k, v in g.items()
             if k
             not in (
-                *GROUPS,
+                *groups,
                 "Tanpa hasil palsu",
                 "Preferensi eksplisit",
                 "Instruksi sementara",
@@ -436,6 +496,19 @@ def render(record, baseline):
         lines.append("\n".join(issue_lines))
     if not misses:
         lines.append("Semua pemeriksaan lulus.")
+    lower = [c for c in record["cases"] if c["check"] == "rank" and c["observed"] > 1]
+    if lower:
+        lines.append(f"## Target ditemukan di posisi kedua atau ketiga ({len(lower)})")
+        for c in lower[:40]:
+            label = c.get("target", "")
+            if (
+                helium.PRIVATE.search(label)
+                or helium.RESTRICTED.search(label)
+                or helium.redact_text(label) != label
+            ):
+                label = "Contoh disembunyikan"
+            title = "".join(ch for ch in label if ch.isalnum() or ch in " .-")
+            lines.append(f"- {title} · {c['group']} · posisi {c['observed']}")
     lines.extend(
         [
             "## Cara membaca hasil",
@@ -452,10 +525,21 @@ def run():
     lines = (ROOT / "health-cases.txt").read_text(encoding="utf-8-sig").splitlines()
     if not lines:
         raise ValueError("No local queries")
+    extension = ROOT / "health-extra.txt"
+    extra = (
+        extension.read_text(encoding="utf-8-sig").splitlines()
+        if extension.exists()
+        else []
+    )
+    blind = ROOT / "health-blind.txt"
+    if blind.exists():
+        extra.extend(
+            "+" + row for row in blind.read_text(encoding="utf-8-sig").splitlines()
+        )
     runtime = ROOT.parent / "brain-promptfoo"
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         work = Path(tmp)
-        cases = collect(work, ROOT, REPO, lines)
+        cases = collect(work, ROOT, REPO, lines, extra)
         evaluate(cases, work, runtime)
     suite = digest(
         "v1",
@@ -467,6 +551,8 @@ def run():
         if (ROOT / "health-ranking.txt").exists()
         else "",
     )
+    if extra:
+        suite = digest("bilingual-v1", suite, extra)
     record = {
         "date": datetime.now().astimezone().isoformat(timespec="seconds"),
         "suite": suite,

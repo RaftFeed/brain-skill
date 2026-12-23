@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import brain_index
+import concepts
 from secret_scan import redact_text
 from sources import digest, scan, workspace
 
@@ -177,34 +178,49 @@ def recall_terms(text):
     }
 
 
-def relevant_hits(query, hits, root):
+def relevant_hits(query, hits, root, expanded=()):
     terms = recall_terms(query[:250])
     if not terms:
         return []
     tags = {}
     path = root / "discovery-tags.json"
-    if any(hit.get("url") for hit in hits) and path.is_file():
+    if (expanded or any(hit.get("url") for hit in hits)) and path.is_file():
         try:
             meta = json.loads(path.read_text(encoding="utf8"))
             if isinstance(meta, dict):
                 tags = meta
         except (ValueError, OSError):
             pass
+    wanted = concepts.concepts(query[:250])
     accepted = []
-    for hit in hits:
+    for i, hit in enumerate([*hits, *expanded]):
         title = recall_terms(hit.get("title", ""))
         text = recall_terms(hit.get("reason", ""))
         extra = tags.get(hit.get("url"), "")
         keywords = recall_terms(extra) if isinstance(extra, str) else set()
         overlap = terms & (title | text | keywords)
-        # A lone generic match or body-only mention in a long note is weak evidence.
-        if (
+        lexical = i < len(hits) and (
             len(overlap) >= 2
             or (overlap and len(terms) == 1)
-            or ((overlap - GENERIC) & (title | keywords))
-        ):
-            accepted.append(hit)
-    return accepted
+            or ((overlap - GENERIC - concepts.WEAK) & (title | keywords))
+        )
+        evidence = " ".join(
+            (
+                hit.get("title", ""),
+                hit.get("reason", ""),
+                extra if isinstance(extra, str) else "",
+            )
+        )
+        semantic = concepts.strength(wanted, evidence)
+        if lexical or semantic:
+            exact = hit.get("title", "").casefold() == query.strip().casefold()
+            accepted.append(((exact, semantic + 2 * len(overlap), bool(lexical)), hit))
+    # Skip low-confidence additions when one result is substantially stronger.
+    accepted.sort(key=lambda pair: pair[0], reverse=True)
+    if not accepted:
+        return []
+    best = accepted[0][0][1]
+    return [hit for (exact, score, _), hit in accepted if exact or score * 2 >= best]
 
 
 def canonical(url, passive=False):
@@ -1207,17 +1223,31 @@ class Memory:
         else:
             sql += " ORDER BY first DESC"
         hits = [dict(r) for r in self.db.execute(sql + " LIMIT ?", (*args, limit))]
+        extra_query = concepts.expand(query) if action == "recall" and q else ""
+        expanded = []
+        if extra_query:
+            # Same scope, status and kind restrictions as the first pass.
+            seen = {hit["id"] for hit in hits}
+            for row in self.db.execute(sql + " LIMIT 32", (*scopes, extra_query)):
+                if row["id"] not in seen:
+                    expanded.append(dict(row))
         legacy = self.root.parent / "brain.db"
-        if q and legacy.is_file() and len(hits) < limit:
+        if q and legacy.is_file() and (len(hits) < limit or extra_query):
             with closing(sqlite3.connect(legacy.as_uri() + "?mode=ro", uri=True)) as db:
                 db.row_factory = sqlite3.Row
-                rows = db.execute(
-                    """SELECT notes.title,summary AS reason,rel_path FROM notes JOIN notes_fts
+                vault_sql = """SELECT notes.title,summary AS reason,rel_path FROM notes JOIN notes_fts
                     ON notes.id=notes_fts.rowid WHERE notes_fts MATCH ? AND scope='global'
-                    AND status!='stale' ORDER BY rank LIMIT ?""",
-                    (q, limit - len(hits)),
+                    AND status!='stale' ORDER BY rank LIMIT ?"""
+                hits.extend(
+                    dict(r) for r in db.execute(vault_sql, (q, limit - len(hits)))
                 )
-                hits.extend(dict(r) for r in rows)
+                if extra_query:
+                    paths = {hit.get("rel_path") for hit in hits}
+                    expanded.extend(
+                        dict(r)
+                        for r in db.execute(vault_sql, (extra_query, 12))
+                        if r["rel_path"] not in paths
+                    )
         if action == "recall":
             prefs = self.read("prefs", path, domain, limit=10, session=session)
             out = {"preferences": [p["title"] for p in prefs], "references": []}
@@ -1242,7 +1272,7 @@ class Memory:
                 if suggestion:
                     hits.insert(min(2, len(hits)), suggestion)
             if query:
-                hits = relevant_hits(query, hits, self.root)
+                hits = relevant_hits(query, hits, self.root, expanded)[:limit]
             for r in hits[:3]:
                 ref = {
                     k: v[:180]

@@ -66,6 +66,12 @@ Read Brain Local/Brain Health.md in Obsidian. The first complete run for each fi
 
 ### Automatic recall and preference scope
 
-For a nonempty query, automatic recall requires at least two distinct supporting terms, a single-term query match, or a specific term in a title or local tag. Local tags can support an already scoped candidate. They never create a hit by themselves. Use explicit search when you want broader matches in note bodies. Unfiltered recent results remain available for empty queries.
+For a nonempty query, the lexical pass of automatic recall requires at least two distinct supporting terms, a single-term query match, or a specific term in a title or local tag. Local tags can support an already scoped candidate. They never create a hit by themselves. Use explicit search when you want broader matches in note bodies. Unfiltered recent results remain available for empty queries.
 
 New observations support additional Indonesian and English phrasing for language, response length and browser preferences. Activation still requires a whole supported statement with a durable cue or existing repeated evidence. Temporary instructions and questions are excluded. Global approvals and scoped conflicts retain their review flow. Existing transcripts are not automatically replayed for these rule changes.
+
+### Bilingual recall and evaluation
+
+Automatic recall also expands Indonesian and English concept variants and related terms locally. It uses a fixed vocabulary, at most 48 extra search terms, 32 scoped candidates and 12 non-stale global vault candidates. No query or document goes to a model. Variants of one concept count once. Associations alone cannot qualify a result. The combined ranking suppresses weak additions while retaining the existing three-reference and byte limits. Explicit search stays lexical. The dictionary does not cover arbitrary topics.
+
+Optional health-extra.txt rows have four pipe-separated fields, target domain from health-cases.txt, Indonesian paraphrase, English paraphrase and mixed query. A two-field row with a minus sign in the first field adds a negative control. Optional health-blind.txt rows contain a known domain and two separate Indonesian and English queries held back during tuning. Use distinct queries. Files belong beside health-cases.txt outside Git. The runner never generates examples or calls a model. Changing the additional files produces a separate baseline signature. Compare revisions using the same fixtures and stable corpus. Held-out prompts on known domains measure phrasing variation, not generalization to unseen sources.
