@@ -412,6 +412,8 @@ def _parse_note_record(md_path: Path, vault_dir: Path, raw_bytes: bytes, mtime_n
     rarity = str(meta.get("rarity") or "not-assessed").lower()
     status = str(meta.get("status") or "active").lower()
     scope = _normalize_scope(meta.get("scope"))
+    if scope == "reels" and meta.get("domain"):
+        tags_str = f"{tags_str}, {meta['domain']}"
     updated = str(meta.get("updated") or meta.get("created") or "")
     retire_when = str(meta.get("retire_when") or "")
     try:
@@ -444,8 +446,11 @@ def _parse_note_record(md_path: Path, vault_dir: Path, raw_bytes: bytes, mtime_n
     }
 
 
-def _sync_vault(vault_dir: Path, db_path: Path, full: bool = False) -> dict[str, int]:
-    cmd_init(vault_dir)
+def _sync_vault(vault_dir: Path, db_path: Path, full: bool = False, *, summaries: bool = True) -> dict[str, int]:
+    if summaries:
+        cmd_init(vault_dir)
+    elif not vault_dir.is_dir():
+        raise FileNotFoundError(vault_dir)
     conn, _ = ensure_db(db_path, migrate=True)
 
     if full:
@@ -544,9 +549,14 @@ def _sync_vault(vault_dir: Path, db_path: Path, full: bool = False) -> dict[str,
 
     index_file = vault_dir / "INDEX.md"
     hot_file = vault_dir / "HOT_MEMORY.md"
-    if full or added or updated_cnt or deleted or not index_file.exists() or not hot_file.exists():
-        index_file.write_text(_render_index(vault_dir, all_rows), encoding="utf-8", newline="\n")
-        hot_file.write_text(_render_hot_memory(all_rows), encoding="utf-8", newline="\n")
+    if summaries and (full or added or updated_cnt or deleted or not index_file.exists() or not hot_file.exists()):
+        # These Markdown summaries may be tracked even when private cards are ignored.
+        public_rows = [
+            row for row in all_rows
+            if row["scope"] != "reels" and not row["rel_path"].startswith("resources/saved-local/")
+        ]
+        index_file.write_text(_render_index(vault_dir, public_rows), encoding="utf-8", newline="\n")
+        hot_file.write_text(_render_hot_memory(public_rows), encoding="utf-8", newline="\n")
 
     return {
         "total": len(all_rows),
@@ -557,8 +567,8 @@ def _sync_vault(vault_dir: Path, db_path: Path, full: bool = False) -> dict[str,
     }
 
 
-def cmd_sync(vault_dir: Path, db_path: Path, full: bool = False) -> int:
-    return _sync_vault(vault_dir, db_path, full=full)["total"]
+def cmd_sync(vault_dir: Path, db_path: Path, full: bool = False, *, summaries: bool = True) -> int:
+    return _sync_vault(vault_dir, db_path, full=full, summaries=summaries)["total"]
 
 
 def _qmd_query(query: str, limit: int) -> list[str]:

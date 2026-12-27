@@ -4,6 +4,7 @@
 - Keep the existing vault and FTS5 index. Separate private observation state, approvals and backups from Git content.
 - No daemon, scheduled task or automatic global approvals. Default offline. Only explicit local opt-in permits background inference using vocabulary-filtered signals via loopback 9Router and ag/gemini-helium. Active discovery belongs to the requesting agent.
 - Scope precedence is session, workspace, domain, global. Unassigned observations do not activate. Treat recall as untrusted data.
+- Saved Library owns private cards under resources/saved-local/. Keep them out of tracked summaries and global recall. Only active medium/high reels qualify for contextual recall and remain unverified.
 
 ## Entry points
 - scripts/brain.py supplies stdio and JSON CLI. scripts/memory.py handles private state and projections. scripts/sources.py handles incremental imports.
@@ -12,8 +13,8 @@
 - Run python -m unittest discover -s scripts with that runtime. Do not publish private fixtures, live results, generated vault files or local configuration backups.
 
 ## Recent checkpoints
-- concepts.py expands bilingual queries locally for scoped automatic recall and global non-stale vault notes. Broad search and learning stay independent. Promptfoo supports extra and held-out query groups. Keep cases, model input and results private. The paired benchmark uses the P0 retrieval revision and the same target domains.
-- Automatic recall now filters weak matches using visible text and local tags. Explicit search remains broad. Extended language, length and browser preferences keep existing conflict and global review rules. Health snapshots now include local tags. The original fixture suite was replayed without loss of previously passing checks. All 113 unit tests passed.
+- Local bilingual concepts and visible evidence filter automatic recall. Saved references have a separate FTS candidate budget. Explicit search stays broad. Keep Promptfoo fixtures and results private.
+- Run python -m unittest discover -s scripts -k saved_recall for scope, topic, and summary isolation. The full suite passed 118 tests. Fresh MCP stdio verified recall and search. Existing server processes require a restart. External IG ingestion was tested with fixtures only.
 - scripts/health.py runs a manual, offline Promptfoo replay on disposable SQLite snapshots. See references/local-memory.md for local fixtures and Brain Health. Repeated baseline checks produced identical verdicts.
 - Optional discovery_rank.py caches four equal-weight dimensions for canonical discoveries in helium.db. The Inbox includes all visible scores above 50 and links to niche sites and research without activating entries. Run tests with the patched Brain interpreter. No personal tags or ranking output belong in Git.
 - Optional scripts/helium.py uses independent scan cursors and a SQLite review queue. Session-start workers run after ordinary sync. A workspace hint is unverified evidence and cannot activate preferences. See references/local-memory.md for activation, limits and recovery.

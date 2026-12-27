@@ -178,6 +178,42 @@ def recall_terms(text):
     }
 
 
+# Only topic-bearing evidence can promote a saved reference into automatic recall.
+REEL_FILLER = (
+    "reel reels instagram saved save video konten cara tips tutorial generate "
+    "untuk dengan dan dari dalam yang how make create build using aplikasi contoh"
+)
+REEL_NOISE = concepts.WEAK | GENERIC | frozenset(REEL_FILLER.split())
+
+
+def reel_match(query, hit):
+    def terms(text):
+        return {
+            concepts.GROUPS.get(t, (t,))[0]
+            for t in concepts.tokens(text)
+            if t not in FILLER and len(t) > 1
+        } - REEL_NOISE
+
+    wanted = terms(query[:250])
+    strong = terms(hit["title"] + " " + hit["tags"])
+    common = wanted & (strong | terms(hit["reason"]))
+    if common & strong and len(wanted) > 1:
+        # Keep a specific compound such as "landing page" in longer requests.
+        topic = concepts.concepts(query[:250]) & concepts.concepts(
+            hit["title"] + " " + hit["tags"]
+        )
+        if "landing" in common and "page" in topic:
+            return True
+    if not wanted:
+        # A compound topic can be specific even when each word alone is broad.
+        pair = concepts.concepts(query[:250])
+        return pair in (
+            {"site", "design"},
+            {"interface", "design"},
+        ) and pair <= concepts.concepts(hit["title"] + " " + hit["tags"])
+    return len(common) >= 2 or (len(wanted) == 1 and bool(common & strong))
+
+
 def relevant_hits(query, hits, root, expanded=()):
     terms = recall_terms(query[:250])
     if not terms:
@@ -196,7 +232,10 @@ def relevant_hits(query, hits, root, expanded=()):
     for i, hit in enumerate([*hits, *expanded]):
         title = recall_terms(hit.get("title", ""))
         text = recall_terms(hit.get("reason", ""))
-        extra = tags.get(hit.get("url"), "")
+        reel = hit.get("scope") == "reels"
+        if reel and not reel_match(query, hit):
+            continue
+        extra = hit["tags"] if reel else tags.get(hit.get("url"), "")
         keywords = recall_terms(extra) if isinstance(extra, str) else set()
         overlap = terms & (title | text | keywords)
         lexical = i < len(hits) and (
@@ -212,7 +251,7 @@ def relevant_hits(query, hits, root, expanded=()):
             )
         )
         semantic = concepts.strength(wanted, evidence)
-        if lexical or semantic:
+        if lexical or semantic or reel:
             exact = hit.get("title", "").casefold() == query.strip().casefold()
             accepted.append(((exact, semantic + 2 * len(overlap), bool(lexical)), hit))
     # Skip low-confidence additions when one result is substantially stronger.
@@ -1232,11 +1271,12 @@ class Memory:
                 if row["id"] not in seen:
                     expanded.append(dict(row))
         legacy = self.root.parent / "brain.db"
-        if q and legacy.is_file() and (len(hits) < limit or extra_query):
+        if q and legacy.is_file():
             with closing(sqlite3.connect(legacy.as_uri() + "?mode=ro", uri=True)) as db:
                 db.row_factory = sqlite3.Row
                 vault_sql = """SELECT notes.title,summary AS reason,rel_path FROM notes JOIN notes_fts
                     ON notes.id=notes_fts.rowid WHERE notes_fts MATCH ? AND scope='global'
+                    AND rel_path NOT GLOB 'resources/saved-local/*'
                     AND status!='stale' ORDER BY rank LIMIT ?"""
                 hits.extend(
                     dict(r) for r in db.execute(vault_sql, (q, limit - len(hits)))
@@ -1248,6 +1288,20 @@ class Memory:
                         for r in db.execute(vault_sql, (extra_query, 12))
                         if r["rel_path"] not in paths
                     )
+                # Independent candidate budget prevents global hits crowding out reels.
+                reel_sql = """SELECT notes.title,summary AS reason,rel_path,scope,notes.tags,
+                    'unverified' AS verified FROM notes JOIN notes_fts
+                    ON notes.id=notes_fts.rowid WHERE notes_fts MATCH ?
+                    AND scope='reels' AND status='active' AND usefulness IN ('medium','high')
+                    AND rel_path GLOB 'resources/saved-local/*.md'
+                    ORDER BY bm25(notes_fts, 5, 3, 1) LIMIT 32"""
+                seen_paths = set()
+                for phrase, bucket in ((q, hits), (extra_query, expanded)):
+                    if phrase:
+                        for row in db.execute(reel_sql, (phrase,)):
+                            if row["rel_path"] not in seen_paths:
+                                bucket.append(dict(row))
+                                seen_paths.add(row["rel_path"])
         if action == "recall":
             prefs = self.read("prefs", path, domain, limit=10, session=session)
             out = {"preferences": [p["title"] for p in prefs], "references": []}
@@ -1283,7 +1337,7 @@ class Memory:
                 if len(json.dumps(trial, ensure_ascii=False).encode()) < 950:
                     out = trial
             return out
-        return hits
+        return hits[:limit]
 
     def change(self, action, ident):
         row = self.db.execute("SELECT * FROM items WHERE id=?", (ident,)).fetchone()

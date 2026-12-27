@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import brain_index
 import concepts
 from memory import Memory, relevant_hits
 from sources import workspace
@@ -84,6 +85,44 @@ class RecallQuality(unittest.TestCase):
         self.assertTrue(self.m.read("search", self.path, query="traffic data signals"))
         for query in ("field notebook", "research samples", "samples"):
             self.assertTrue(self.m.read("recall", self.path, query=query)["references"])
+
+    def test_saved_recall_without_global_leakage(self):
+        folder = self.m.vault / "resources/saved-local"
+        folder.mkdir(parents=True)
+        for name, scope, status, quality in (
+            ("clip", "reels", "active", "medium"),
+            ("expired", "reels", "stale", "high"),
+            ("weak", "reels", "active", "low"),
+            ("private", "project", "active", "high"),
+        ):
+            (folder / f"{name}.md").write_text(
+                f"---\ntitle: {name}\nscope: {scope}\nstatus: {status}\n"
+                f"usefulness: {quality}\ntags: [scroll, pixel-art]\ndomain: motion-design\n"
+                "---\n## Summary\nAnimation on scroll.\n",
+                encoding="utf8",
+            )
+        brain_index.cmd_sync(
+            self.m.vault, self.m.root.parent / "brain.db", summaries=False
+        )
+        self.assertFalse((self.m.vault / "INDEX.md").exists())
+        for query in ("animasi gulir", "pixel art", "motion", "scroll animation"):
+            refs = self.m.read("recall", self.path, query=query)["references"]
+            self.assertEqual([r["title"] for r in refs], ["clip"], query)
+            self.assertEqual(refs[0]["verified"], "unverified")
+        for query in (
+            "",
+            "design",
+            "referensi video",
+            "konfigurasi VLAN",
+            "pixel routing",
+        ):
+            self.assertFalse(
+                self.m.read("recall", self.path, query=query)["references"], query
+            )
+        self.assertEqual(len(self.m.read("search", self.path, query="pixel")), 1)
+        brain_index.cmd_sync(self.m.vault, self.m.root.parent / "brain.db", full=True)
+        for summary in ("INDEX.md", "HOT_MEMORY.md"):
+            self.assertNotIn("saved-local", (self.m.vault / summary).read_text("utf8"))
 
     def test_tag_evidence_requires_a_scoped_candidate(self):
         a = {"title": "Atlas", "reason": "Coastal data", "url": "https://example.org"}

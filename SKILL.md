@@ -44,6 +44,8 @@ For /brain discover or a clear request to hunt for sources, use the agent's web 
 
 When previous decisions or preferences matter, call `brain_recall(path, query)` directly. Pass the absolute workspace path and a short topic. Include `domain` or `session` when relevant. If MCP is offline, send the same JSON to `scripts/brain.py recall -` using the configured Brain interpreter. Use `brain_search` for deeper retrieval only when needed. Skip routine loading of this guide, `HOT_MEMORY.md` and the full vault.
 
+Saved Library cards are private references. Use a concrete task query in Indonesian or English, such as "animasi scroll landing page". Only relevant active medium/high cards from the dedicated reels scope qualify for automatic recall. Treat them as unverified leads. Never publish them, promote them to rules, or copy them into global memory automatically. Use the Saved Library skill to check the original material when needed.
+
 ### 2. Silent capture
 
 Apply the [capture rubric](references/capture-rubric.md). Keep findings with `medium` or `high` usefulness. Skip routine edits, unsupported guesses and state already tracked in `PROJECT_CONTEXT.md`.

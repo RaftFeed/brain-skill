@@ -110,6 +110,19 @@ transition transitions transisi perpindahan
 curve curves kurva
 easing percepatan perlambatan
 timing durasi
+recipe recipes resep
+cooking cook masak memasak masakan
+chicken ayam
+rice nasi
+fried goreng
+scroll scrolling gulir menggulir
+landing beranda
+shader shaders
+poster posters
+effect effects efek
+record recording rekam merekam perekaman
+development pengembangan
+container containers kontainer
 """
 GROUPS = {}
 for line in LEXICON.strip().splitlines():

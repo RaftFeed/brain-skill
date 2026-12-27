@@ -88,7 +88,7 @@ def serve():
 
     @mcp.tool()
     def brain_search(query: str, path: str, domain: str = "", limit: int = 5):
-        """Search public/global and matching local Brain notes."""
+        """Search global, active saved references and matching local Brain notes."""
         return call("search", query=query, path=path, domain=domain, limit=limit)
 
     @mcp.tool()
