@@ -83,3 +83,37 @@ class HealthTests(unittest.TestCase):
         report = health.render(record, record)
         self.assertNotIn("dummy", report)
         self.assertIn("66.7%", report)
+
+
+class RetrievalTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name)
+        self.m = Memory(home / "cache", home / "vault", home)
+        self.addCleanup(self.m.close)
+        self.a = str(home / "one")
+
+    def test_extension_integrity(self):
+        base = ["example.org|Sample|arsip|collection"]
+        for bad in [
+            "unknown.org|aa|bb|cc",
+            "example.org|aa|bb|arsip",
+            "-|collection",
+            "+example.org|aa|aa",
+        ]:
+            with self.assertRaises(ValueError):
+                health.retrieval(self.m, self.a, base, [], [bad])
+        cases = []
+        health.retrieval(
+            self.m,
+            self.a,
+            base,
+            cases,
+            ["example.org|satu|two|ketiga", "+example.org|empat|five", "-|six"],
+        )
+        self.assertEqual(sum(c["check"] == "rank" for c in cases), 8)
+        self.assertEqual(
+            sum(c["group"] == "Tanpa hasil palsu" for c in cases),
+            len(health.NEGATIVE) + 1,
+        )
