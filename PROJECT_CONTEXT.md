@@ -8,6 +8,7 @@
 
 ## Entry points
 - Codex prompt-recall runs only under a reviewed UserPromptSubmit hook. Routine agent recall is redundant there. Other clients retain manual routing. Never trust hooks during automatic setup.
+- The separately trusted Codex task-stop handler uses fixed local technical labels from final responses. No extra inference, transcript scan or global writes. Deduplicate inside the normal writer transaction and respect forgotten items.
 - scripts/brain.py supplies stdio and JSON CLI. scripts/memory.py handles private state and projections. scripts/sources.py handles incremental imports.
 - scripts/brain_index.py remains the legacy vault indexer. It excludes private projections. scripts/transcript.py remains available for explicit inspection.
 - references/local-memory.md explains operations and recovery. Use a patched SQLite runtime and MCP v1 SDK for stdio.
@@ -15,7 +16,7 @@
 
 ## Recent checkpoints
 - Local bilingual concepts and visible evidence filter automatic recall. Saved references have a separate FTS candidate budget. Explicit search stays broad. Keep Promptfoo fixtures and results private.
-- Full suite passed 121 tests. Use python -m unittest discover -s scripts -k prompt for concurrent duplicate events, malformed input, budget and setup. Native Codex app-server with an isolated local response endpoint delivered one context per matching turn, none on acknowledgement or unrelated query. A running desktop conversation may need reloading. Run with -k saved_recall for scope and summary isolation.
+- Full suite passed 126 tests. Run python -m unittest discover -s scripts -k stop for filtering, replay, scope and opt-out. Native Codex app-server with isolated storage and local responses exercised save, subsequent automatic recall, duplicate, sensitive skip, opt-out and decision. Existing clients may need reopening. Use -k prompt for recall delivery and -k saved_recall for saved cards.
 - scripts/health.py runs a manual, offline Promptfoo replay on disposable SQLite snapshots. See references/local-memory.md for local fixtures and Brain Health. Repeated baseline checks produced identical verdicts.
 - Optional discovery_rank.py caches four equal-weight dimensions for canonical discoveries in helium.db. The Inbox includes all visible scores above 50 and links to niche sites and research without activating entries. Run tests with the patched Brain interpreter. No personal tags or ranking output belong in Git.
 - Optional scripts/helium.py uses independent scan cursors and a SQLite review queue. Session-start workers run after ordinary sync. A workspace hint is unverified evidence and cannot activate preferences. See references/local-memory.md for activation, limits and recovery.

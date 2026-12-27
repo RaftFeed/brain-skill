@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Literal
 
-from memory import Memory, atomic
+from memory import PRIVATE, RESTRICTED, Memory, atomic
 from secret_scan import redact_text
 from sources import digest, workspace
 
@@ -94,6 +94,31 @@ def prompt_context(result):
 def prompt_recall(event):
     if event.get("hook_event_name") != "UserPromptSubmit":
         return ""
+    prompt = event["prompt"]
+    if (
+        len(prompt) > 32000
+        or PRIVATE.search(prompt)
+        or RESTRICTED.search(prompt)
+        or redact_text(prompt) != prompt
+        or re.search(
+            r"(?i)\b(?:jangan (?:di)?(?:simpan|catat|ingat)|do not (?:save|remember|store)|don't (?:save|remember|store)|off the record|no memory)\b",
+            event["prompt"],
+        )
+    ):
+        root = Path.home() / ".agents/cache/brain-local"
+        root.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(root / "prompt-turns.db", timeout=0.7)) as db, db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY, at INTEGER)"
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO turns VALUES(?,?)",
+                (
+                    digest("skip-stop", event["session_id"], event["turn_id"]),
+                    int(time.time()),
+                ),
+            )
+        return ""
     query = prompt_topic(event["prompt"])
     if not query:
         return ""
@@ -141,6 +166,52 @@ def submit():
     except Exception:  # noqa: BLE001 - hook boundary
         # Never expose prompt data or block a turn on a local error.
         return
+
+
+def stop_capture(event):
+    if event.get("hook_event_name") != "Stop" or event.get("stop_hook_active"):
+        return
+    message = event.get("last_assistant_message")
+    if not isinstance(message, str) or not message or len(message) > 32000:
+        return
+    identifiers = [event.get(k) for k in ("session_id", "turn_id")]
+    if not all(
+        isinstance(v, str) and re.fullmatch(r"[\w.:-]{1,160}", v) for v in identifiers
+    ):
+        return
+    from task_capture import extract
+
+    note = extract(message)
+    if not note or not workspace(event["cwd"]):
+        return
+    turns = Path.home() / ".agents/cache/brain-local/prompt-turns.db"
+    if turns.exists():
+        with closing(sqlite3.connect(turns.as_uri() + "?mode=ro", uri=True)) as db:
+            if db.execute(
+                "SELECT 1 FROM turns WHERE id=?", (digest("skip-stop", *identifiers),)
+            ).fetchone():
+                return
+    saved = call(
+        "task_capture", path=event["cwd"], delivery=digest(*identifiers), **note
+    )
+    return "saved" if saved else "duplicate"
+
+
+def stop():
+    try:
+        event = json.loads(sys.stdin.buffer.read(1048577))
+        if event.get("hook_event_name") != "Stop":
+            return
+        status = stop_capture(event) or "skipped"
+    except Exception:  # noqa: BLE001 - never echo hook data or block the user
+        status = "error"
+    try:
+        atomic(
+            Path.home() / ".agents/cache/brain-local/last-stop.json",
+            json.dumps({"at": int(time.time()), "status": status}),
+        )
+    except OSError:
+        pass
 
 
 def background():
@@ -298,6 +369,10 @@ def main():
         return {"serve": serve, "background": background, "worker": worker}[
             args.action
         ]()
+    if args.action == "task_capture":
+        parser.error("Use task-stop for filtered automatic capture.")
+    if args.action == "task-stop":
+        return stop()
     if args.action == "prompt-recall":
         return submit()
     if args.action == "hook":

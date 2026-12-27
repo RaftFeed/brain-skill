@@ -361,9 +361,9 @@ def canonical(url, passive=False):
 
 
 @contextmanager
-def writer(root):
+def writer(root, timeout=30):
     root.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(root / "writer.lock", timeout=30)) as guard:
+    with closing(sqlite3.connect(root / "writer.lock", timeout=timeout)) as guard:
         guard.execute("BEGIN IMMEDIATE")
         yield
 
@@ -1416,11 +1416,36 @@ class Memory:
             "stats",
         ):
             return self.read(action, **params)
-        with writer(self.root):
+        with writer(self.root, timeout=3 if action == "task_capture" else 30):
             if action == "sync":
                 return self.sync()
             with self.db:
-                if action in ("observe", "capture", "discover"):
+                if action == "task_capture":
+                    scope = workspace(params.pop("path"))
+                    if not scope:
+                        raise ValueError("Missing local workspace")
+                    key = "stop:" + digest(scope, params.pop("delivery"))
+                    if self.db.execute(
+                        "SELECT 1 FROM meta WHERE key=?", (key,)
+                    ).fetchone():
+                        return None
+                    self.db.execute(
+                        "INSERT INTO meta VALUES(?,?)", (key, str(int(time.time())))
+                    )
+                    self.db.execute(
+                        "DELETE FROM meta WHERE key GLOB 'stop:*' AND value < ?",
+                        (str(int(time.time()) - 7 * 86400),),
+                    )
+                    # Never overwrite direct edits or resurrect a tombstone.
+                    ident = digest(scope, (params["kind"], params["title"].casefold()))
+                    if self.db.execute(
+                        "SELECT 1 FROM items WHERE id=?", (ident,)
+                    ).fetchone():
+                        return None
+                    result = self.capture(
+                        scope, origin="passive", verified="mentioned", **params
+                    )
+                elif action in ("observe", "capture", "discover"):
                     path = params.pop("path", "")
                     domain = params.pop("domain", "")
                     scope = workspace(path)

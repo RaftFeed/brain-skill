@@ -261,6 +261,161 @@ class Release(unittest.TestCase):
             "UserPromptSubmit", clients.configure("claude", "settings.json", "{}")
         )
 
+    def test_stop_filter(self):
+        from task_capture import extract
+
+        text = "SQLite database locked teratasi dengan WAL. Semua tes lulus."
+        self.assertEqual(extract(text)["kind"], "lesson")
+        self.assertEqual(
+            extract("Kami memilih SQLite karena latensi rendah.")["kind"], "decision"
+        )
+        for line in (
+            "Selesai, semua tes lulus.",
+            "Maybe fix SQLite with WAL.",
+            "SQLite database locked teratasi dengan WAL. Belum diuji.",
+            "Fixed SQLite timeout with WAL. Tests failed.",
+            "Contoh: " + text,
+            text + " password=demo",
+            text + " someone@example.org",
+            text + " https://example.org",
+            text + " 081234567890",
+            "Do not save.\n" + text,
+            text + " private",
+            "\x60\x60\x60\n" + text + "\n\x60\x60\x60",
+            text + " sk-" + "Z" * 40,
+            text + " .env",
+            text + " C:\\Users\\Nobody",
+        ):
+            self.assertIsNone(extract(line), line[:15])
+        self.assertNotIn("SyntheticName", str(extract(text + " SyntheticName")))
+
+    def test_stop_concurrent_replay_and_scope(self):
+        event = {
+            "hook_event_name": "Stop",
+            "session_id": "sample",
+            "turn_id": "one",
+            "cwd": self.path,
+            "last_assistant_message": "Fixed SQLite database locked with WAL. Tests passed. SyntheticName",
+        }
+        with closing(Memory(home=self.home, vault=self.home / "vault")):
+            pass
+        procs = [
+            subprocess.Popen(
+                self.cli + ["task-stop"],
+                env=self.env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            for _ in range(2)
+        ]
+        for proc in procs:
+            proc.stdin.write(json.dumps(event).encode())
+            proc.stdin.close()
+            proc.stdin = None
+        for proc in procs:
+            self.assertEqual(proc.communicate(timeout=15), (b"", b""))
+            self.assertEqual(proc.returncode, 0)
+
+        def send(**fields):
+            r = subprocess.run(
+                self.cli + ["task-stop"],
+                env=self.env,
+                input=json.dumps(dict(event, **fields)).encode(),
+                capture_output=True,
+                check=True,
+                timeout=15,
+            )
+            self.assertEqual((r.stdout, r.stderr), (b"", b""))
+
+        send(turn_id="two")
+        send(last_assistant_message="Fixed API timeout with backoff. Tests passed.")
+        send(
+            stop_hook_active=True,
+            turn_id="new",
+            last_assistant_message="Fixed API timeout with backoff. Tests passed.",
+        )
+        with closing(Memory(home=self.home, vault=self.home / "vault")) as m:
+            items = m.db.execute("select * from items").fetchall()
+            self.assertEqual(len(items), 1)
+            self.assertEqual(
+                m.db.execute("select count(*) from events").fetchone()[0], 1
+            )
+            self.assertEqual(items[0]["verified"], "mentioned")
+            self.assertEqual(
+                len(m.read("recall", self.path, query="SQLite WAL")["references"]), 1
+            )
+            self.assertFalse(
+                m.read("recall", str(self.home / "other"), query="SQLite WAL")[
+                    "references"
+                ]
+            )
+            self.assertNotIn(b"SyntheticName", m.path.read_bytes())
+            m.run("forget", ident=items[0]["id"])
+        send(turn_id="three")
+        with closing(Memory(home=self.home, vault=self.home / "vault")) as m:
+            self.assertFalse(
+                m.read("recall", self.path, query="SQLite WAL")["references"]
+            )
+
+    def test_stop_opt_out(self):
+        with (
+            patch.object(Path, "home", return_value=self.home),
+            patch.object(brain, "call") as capture,
+        ):
+            event = {"session_id": "sample", "turn_id": "one", "cwd": self.path}
+            brain.prompt_recall(
+                dict(
+                    event,
+                    hook_event_name="UserPromptSubmit",
+                    prompt="Jangan simpan hasil ini",
+                )
+            )
+            brain.stop_capture(
+                dict(
+                    event,
+                    hook_event_name="Stop",
+                    last_assistant_message="API timeout teratasi dengan backoff. Tes lulus.",
+                )
+            )
+            capture.assert_not_called()
+
+    def test_stop_private_prompt_and_no_raw_output(self):
+        event = {"session_id": "temp", "turn_id": "one", "cwd": self.path}
+        prompt = dict(
+            event, hook_event_name="UserPromptSubmit", prompt="password=ExampleOnly"
+        )
+        stop = dict(
+            event,
+            hook_event_name="Stop",
+            last_assistant_message="Fixed SQLite database locked with WAL. Tests passed.",
+        )
+        for action, payload in (("prompt-recall", prompt), ("task-stop", stop)):
+            run = subprocess.run(
+                self.cli + [action],
+                env=self.env,
+                input=json.dumps(payload).encode(),
+                capture_output=True,
+                check=True,
+            )
+            self.assertEqual((run.stdout, run.stderr), (b"", b""))
+        root = self.home / ".agents/cache/brain-local"
+        self.assertFalse((root / "memory.db").exists())
+        report = json.loads((root / "last-stop.json").read_bytes())
+        self.assertEqual(set(report), {"status", "at"})
+        self.assertEqual(report["status"], "skipped")
+        self.assertNotIn(b"ExampleOnly", (root / "prompt-turns.db").read_bytes())
+
+    def test_stop_registration(self):
+        obj = json.loads(clients.configure("codex", ".codex/hooks.json", "{}"))
+        clients.codex_handler(obj, "Stop", "task-stop", 8)
+        (group,) = obj["hooks"]["Stop"]
+        (handler,) = group["hooks"]
+        self.assertTrue(handler["commandWindows"].endswith(" task-stop"))
+        self.assertNotIn(
+            "task-stop", clients.configure("claude", "settings.json", "{}")
+        )
+
     def test_client_rollback(self):
         originals = {}
         for paths in clients.CONFIGS.values():

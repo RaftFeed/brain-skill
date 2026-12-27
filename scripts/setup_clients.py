@@ -37,18 +37,22 @@ CONFIGS = {
 
 
 def codex_prompt_hook(data, script=SCRIPT):
-    handlers = data.setdefault("hooks", {}).setdefault("UserPromptSubmit", [])
+    codex_handler(data, "UserPromptSubmit", "prompt-recall", 3, script)
+
+
+def codex_handler(data, event, action, timeout, script=SCRIPT):
+    handlers = data.setdefault("hooks", {}).setdefault(event, [])
     if any(
-        "prompt-recall" in h.get("commandWindows", h.get("command", ""))
+        action in h.get("commandWindows", h.get("command", ""))
         for group in handlers
         for h in group.get("hooks", [])
     ):
         return
-    command = f'"{PY}" "{script}" prompt-recall'
+    command = f'"{PY}" "{script}" {action}'
     # Codex runs commandWindows through PowerShell. Quoted paths require its call operator.
-    windows = f"{PY} {script} prompt-recall"
+    windows = f"{PY} {script} {action}"
     if any(ch in PY + script for ch in " &'()`;#$|{}[]<>"):
-        windows = "& '{}' '{}' prompt-recall".format(
+        windows = ("& '{}' '{}' " + action).format(
             PY.replace("'", "''"), script.replace("'", "''")
         )
     handlers.append(
@@ -58,7 +62,7 @@ def codex_prompt_hook(data, script=SCRIPT):
                     "type": "command",
                     "command": command,
                     "commandWindows": windows,
-                    "timeout": 3,
+                    "timeout": timeout,
                 }
             ]
         }
@@ -66,10 +70,17 @@ def codex_prompt_hook(data, script=SCRIPT):
 
 
 def codex_instructions(text):
-    return text.replace(
-        "For relevant work call brain_recall with absolute workspace and topic. Use the Brain CLI if MCP is unavailable.",
-        "Codex UserPromptSubmit handles Brain recall automatically. Empty context is normal. Do not repeat via MCP or CLI unless explicitly requested or diagnosing hook failure.",
-    ).replace("CLI fallback:", "Manual lookup only:")
+    return (
+        text.replace(
+            "For relevant work call brain_recall with absolute workspace and topic. Use the Brain CLI if MCP is unavailable.",
+            "Codex UserPromptSubmit handles Brain recall automatically. Empty context is normal. Do not repeat via MCP or CLI unless explicitly requested or diagnosing hook failure.",
+        )
+        .replace("CLI fallback:", "Manual lookup only:")
+        .replace(
+            "Silently capture useful lessons and public discoveries.",
+            "Brain Stop handles routine technical capture. Do not duplicate it manually. Explicit saves and curated public discoveries remain available.",
+        )
+    )
 
 
 def configure(name, rel, old):
@@ -130,7 +141,10 @@ export const BrainLocal = async () => ({{
         else:
             if name == "codex":
                 codex_prompt_hook(data)
-            for key in ("SessionStart", "Stop"):
+                codex_handler(data, "Stop", "task-stop", 8)
+            for key in (
+                ("SessionStart",) if name == "codex" else ("SessionStart", "Stop")
+            ):
                 cmd = {"type": "command", "command": COMMAND, "timeout": 10}
                 if name == "codex":
                     cmd["commandWindows"] = COMMAND
