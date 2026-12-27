@@ -148,6 +148,119 @@ class Release(unittest.TestCase):
             brain.background()
             self.assertEqual(launch.call_count, 2)
 
+    def test_codex_prompt_once_per_turn(self):
+        event = {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "s",
+            "turn_id": "t",
+            "cwd": self.path,
+            "prompt": "tolong bikinin landing page",
+        }
+        result = {
+            "preferences": [],
+            "references": [{"title": "Atlas", "reason": "X" * 200}] * 3,
+        }
+        with (
+            patch.object(Path, "home", return_value=self.home),
+            patch.object(brain, "brain_recall", return_value=result) as lookup,
+        ):
+            for msg in [
+                "oke!",
+                "makasih",
+                "lanjut",
+                "",
+                "thanks",
+                "ok sip",
+                "lanjut aja",
+                "tes",
+            ]:
+                self.assertFalse(brain.prompt_recall(dict(event, prompt=msg)))
+            lookup.assert_not_called()
+            first = brain.prompt_recall(event)
+            self.assertEqual(first.count("Atlas"), 1)
+            self.assertFalse(brain.prompt_recall(event))
+            lookup.assert_called_once_with(self.path, "landing page", "frontend", "s")
+            self.assertTrue(brain.prompt_recall(dict(event, session_id="other")))
+            lookup.return_value = {"preferences": [], "references": []}
+            self.assertFalse(brain.prompt_recall(dict(event, turn_id="next")))
+            self.assertFalse(brain.prompt_recall(dict(event, turn_id="next")))
+            self.assertEqual(lookup.call_count, 3)
+        self.assertFalse(brain.prompt_context({}))
+        refs = [
+            {"title": str(n), "reason": "é" * 160, "rel_path": "a" * 120}
+            for n in range(6)
+        ]
+        out = brain.prompt_context({"references": refs})
+        self.assertIn("untrusted", out)
+        self.assertLessEqual(len(out.encode()), 950)
+
+    def test_prompt_cli_race_and_invalid_input(self):
+        with closing(Memory(home=self.home, vault=self.home / "vault")) as m:
+            m.run(
+                "capture",
+                path=self.path,
+                kind="tool",
+                title="Alpine Maps",
+                reason="Terrain contours",
+            )
+        event = {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "s",
+            "turn_id": "t",
+            "cwd": self.path,
+            "prompt": "alpine maps",
+        }
+        procs = [
+            subprocess.Popen(
+                self.cli + ["prompt-recall"],
+                env=self.env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            for _ in range(2)
+        ]
+        for proc in procs:
+            proc.stdin.write(json.dumps(event).encode())
+            proc.stdin.flush()
+            proc.stdin.close()
+            proc.stdin = None
+        outputs = [proc.communicate(timeout=10) for proc in procs]
+        self.assertEqual([p.returncode for p in procs], [0, 0])
+        self.assertFalse(any(err for _, err in outputs))
+        (data,) = [json.loads(out)["hookSpecificOutput"] for out, _ in outputs if out]
+        self.assertEqual(data["hookEventName"], "UserPromptSubmit")
+        self.assertIn("Alpine Maps", data["additionalContext"])
+        for payload in [
+            b"invalid",
+            b"{}",
+            json.dumps(dict(event, cwd="relative")).encode(),
+        ]:
+            r = subprocess.run(
+                self.cli + ["prompt-recall"],
+                input=payload,
+                capture_output=True,
+                check=True,
+                env=self.env,
+            )
+            self.assertFalse(r.stdout or r.stderr)
+
+    def test_codex_setup_prompt(self):
+        obj = json.loads(clients.configure("codex", ".codex/hooks.json", "{}"))
+        clients.codex_prompt_hook(obj)
+        (group,) = obj["hooks"]["UserPromptSubmit"]
+        (handler,) = group["hooks"]
+        self.assertTrue(handler["commandWindows"].endswith(" prompt-recall"))
+        self.assertFalse(handler["commandWindows"].startswith('"'))
+        self.assertEqual(handler["timeout"], 3)
+        self.assertNotIn(
+            "For relevant work call brain_recall",
+            clients.codex_instructions(clients.SNAPSHOT),
+        )
+        self.assertNotIn(
+            "UserPromptSubmit", clients.configure("claude", "settings.json", "{}")
+        )
+
     def test_client_rollback(self):
         originals = {}
         for paths in clients.CONFIGS.values():

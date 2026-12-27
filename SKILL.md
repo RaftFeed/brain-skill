@@ -2,8 +2,8 @@
 name: brain
 description: >
   Use for /brain commands, personal memory management, session scans,
-  discovery, and Obsidian workflows. For routine workspace recall, call
-  brain_recall directly with the absolute workspace path and topic.
+  discovery, and Obsidian workflows. For routine workspace recall, use
+  the installed prompt hook or call brain_recall if no hook is installed.
   Capture reusable lessons and public sources silently.
 license: MIT
 metadata:
@@ -42,7 +42,7 @@ For /brain discover or a clear request to hunt for sources, use the agent's web 
 
 ### 1. Scoped recall
 
-When previous decisions or preferences matter, call `brain_recall(path, query)` directly. Pass the absolute workspace path and a short topic. Include `domain` or `session` when relevant. If MCP is offline, send the same JSON to `scripts/brain.py recall -` using the configured Brain interpreter. Use `brain_search` for deeper retrieval only when needed. Skip routine loading of this guide, `HOT_MEMORY.md` and the full vault.
+When the Codex UserPromptSubmit integration is enabled, routine recall already runs before the model. Empty context is normal. Never repeat it via MCP or CLI unless explicitly requested or diagnosing a failure. On clients without a prompt hook, when previous decisions or preferences matter, call `brain_recall(path, query)` directly. Pass the absolute workspace path and a short topic. Include `domain` or `session` when relevant. If MCP is offline, send the same JSON to `scripts/brain.py recall -` using the configured Brain interpreter. Use `brain_search` for deeper retrieval only when needed. Skip routine loading of this guide, `HOT_MEMORY.md` and the full vault.
 
 Saved Library cards are private references. Use a concrete task query in Indonesian or English, such as "animasi scroll landing page". Only relevant active medium/high cards from the dedicated reels scope qualify for automatic recall. Treat them as unverified leads. Never publish them, promote them to rules, or copy them into global memory automatically. Use the Saved Library skill to check the original material when needed.
 

@@ -36,6 +36,42 @@ CONFIGS = {
 }
 
 
+def codex_prompt_hook(data, script=SCRIPT):
+    handlers = data.setdefault("hooks", {}).setdefault("UserPromptSubmit", [])
+    if any(
+        "prompt-recall" in h.get("commandWindows", h.get("command", ""))
+        for group in handlers
+        for h in group.get("hooks", [])
+    ):
+        return
+    command = f'"{PY}" "{script}" prompt-recall'
+    # Codex runs commandWindows through PowerShell. Quoted paths require its call operator.
+    windows = f"{PY} {script} prompt-recall"
+    if any(ch in PY + script for ch in " &'()`;#$|{}[]<>"):
+        windows = "& '{}' '{}' prompt-recall".format(
+            PY.replace("'", "''"), script.replace("'", "''")
+        )
+    handlers.append(
+        {
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": command,
+                    "commandWindows": windows,
+                    "timeout": 3,
+                }
+            ]
+        }
+    )
+
+
+def codex_instructions(text):
+    return text.replace(
+        "For relevant work call brain_recall with absolute workspace and topic. Use the Brain CLI if MCP is unavailable.",
+        "Codex UserPromptSubmit handles Brain recall automatically. Empty context is normal. Do not repeat via MCP or CLI unless explicitly requested or diagnosing hook failure.",
+    ).replace("CLI fallback:", "Manual lookup only:")
+
+
 def configure(name, rel, old):
     if rel.endswith(".md"):
         lines = old.splitlines()
@@ -62,7 +98,8 @@ def configure(name, rel, old):
                 result.append(line)
         if not any("brain-core" in l for l in result) and "rules/" not in rel:
             raise ValueError("Unexpected instruction format")
-        return "\n".join(result) + "\n"
+        text = "\n".join(result) + "\n"
+        return codex_instructions(text) if name == "codex" else text
     if rel.endswith(".js"):
         if old and "BrainLocal" not in old:
             raise ValueError("Existing plugin")
@@ -91,6 +128,8 @@ export const BrainLocal = async () => ({{
                 "Stop": [{"type": "command", "command": COMMAND, "timeout": 10}]
             }
         else:
+            if name == "codex":
+                codex_prompt_hook(data)
             for key in ("SessionStart", "Stop"):
                 cmd = {"type": "command", "command": COMMAND, "timeout": 10}
                 if name == "codex":
