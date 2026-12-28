@@ -98,7 +98,8 @@ class RecallQuality(unittest.TestCase):
             (folder / f"{name}.md").write_text(
                 f"---\ntitle: {name}\nscope: {scope}\nstatus: {status}\n"
                 f"usefulness: {quality}\ntags: [scroll, pixel-art]\ndomain: motion-design\n"
-                "---\n## Summary\nAnimation on scroll.\n",
+                f'library_id: "reel:{name}"\n'
+                f"---\n## Summary\nAnimation on scroll.\n\n## Evidence\nBasis · reel:{name}\n",
                 encoding="utf8",
             )
         brain_index.cmd_sync(
@@ -109,6 +110,8 @@ class RecallQuality(unittest.TestCase):
             refs = self.m.read("recall", self.path, query=query)["references"]
             self.assertEqual([r["title"] for r in refs], ["clip"], query)
             self.assertEqual(refs[0]["verified"], "unverified")
+            self.assertEqual(refs[0]["library_id"], "reel:clip")
+            self.assertNotIn("rel_path", refs[0])
         for query in (
             "",
             "design",
@@ -119,10 +122,56 @@ class RecallQuality(unittest.TestCase):
             self.assertFalse(
                 self.m.read("recall", self.path, query=query)["references"], query
             )
-        self.assertEqual(len(self.m.read("search", self.path, query="pixel")), 1)
+        found = self.m.read("search", self.path, query="pixel")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["library_id"], "reel:clip")
+        self.assertEqual(found[0]["rel_path"], "resources/saved-local/clip.md")
+        self.assertNotIn("body", found[0])
         brain_index.cmd_sync(self.m.vault, self.m.root.parent / "brain.db", full=True)
         for summary in ("INDEX.md", "HOT_MEMORY.md"):
             self.assertNotIn("saved-local", (self.m.vault / summary).read_text("utf8"))
+
+    def saved_card(self, name, title, summary, evidence):
+        folder = self.m.vault / "resources/saved-local"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{name}.md").write_text(
+            f"---\ntitle: {title}\nscope: reels\nstatus: active\nusefulness: high\n"
+            f"tags: [scroll, pixel-art]\n---\n## Summary\n{summary}\n\n## Evidence\n{evidence}\n",
+            encoding="utf8",
+        )
+
+    def sync_vault(self):
+        brain_index.cmd_sync(
+            self.m.vault, self.m.root.parent / "brain.db", summaries=False
+        )
+
+    def test_three_saved_references_fit(self):
+        for n in range(3):
+            self.saved_card(
+                f"ig-Example-{n:02}",
+                f"Pixel art scroll {n} ".ljust(85, "x"),
+                "Pixel art on scroll ".ljust(120, "y"),
+                f"Basis · reel:Example-{n:02}",
+            )
+        self.sync_vault()
+        out = self.m.read("recall", self.path, query="pixel art scroll")
+        self.assertEqual(
+            {r["library_id"] for r in out["references"]},
+            {f"reel:Example-{n:02}" for n in range(3)},
+        )
+        self.assertLess(len(json.dumps(out, ensure_ascii=False).encode()), 950)
+
+    def test_saved_reference_ids(self):
+        # The id closes the card, so an id quoted earlier must not win.
+        self.saved_card("one", "Pixel art scroll", "Like reel:Other", "Basis · reel:Ab_cd-")
+        self.sync_vault()
+        ref = self.m.read("recall", self.path, query="pixel art")["references"][0]
+        self.assertEqual(ref["library_id"], "reel:Ab_cd-")
+        self.saved_card("one", "Pixel art scroll", "Animation on scroll", "No id here")
+        self.sync_vault()
+        ref = self.m.read("recall", self.path, query="pixel art")["references"][0]
+        self.assertNotIn("library_id", ref)
+        self.assertEqual(ref["rel_path"], "resources/saved-local/one.md")
 
     def test_tag_evidence_requires_a_scoped_candidate(self):
         a = {"title": "Atlas", "reason": "Coastal data", "url": "https://example.org"}

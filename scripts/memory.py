@@ -244,6 +244,8 @@ REEL_FILLER = (
     "reel reels instagram saved save video konten cara tips tutorial generate "
     "untuk dengan dan dari dalam yang how make create build using aplikasi contoh"
 )
+# The lookahead keeps ids that end in a hyphen whole.
+REEL_ID = re.compile(r"\breel:[A-Za-z0-9_-]{4,20}(?![A-Za-z0-9_-])")
 REEL_NOISE = concepts.WEAK | GENERIC | frozenset(REEL_FILLER.split())
 
 
@@ -1395,7 +1397,7 @@ class Memory:
                         if r["rel_path"] not in paths
                     )
                 # Independent candidate budget prevents global hits crowding out reels.
-                reel_sql = """SELECT notes.title,summary AS reason,rel_path,scope,notes.tags,
+                reel_sql = """SELECT notes.title,summary AS reason,rel_path,scope,notes.tags,notes.body,
                     'unverified' AS verified FROM notes JOIN notes_fts
                     ON notes.id=notes_fts.rowid WHERE notes_fts MATCH ?
                     AND scope='reels' AND status='active' AND usefulness IN ('medium','high')
@@ -1404,9 +1406,13 @@ class Memory:
                 seen_paths = set()
                 for phrase, bucket in ((q, hits), (extra_query, expanded)):
                     if phrase:
-                        for row in db.execute(reel_sql, (phrase,)):
+                        for row in map(dict, db.execute(reel_sql, (phrase,))):
+                            # Cards end with their own id. The body itself never leaves here.
+                            ids = REEL_ID.findall(row.pop("body"))
                             if row["rel_path"] not in seen_paths:
-                                bucket.append(dict(row))
+                                if ids:
+                                    row["library_id"] = ids[-1]
+                                bucket.append(row)
                                 seen_paths.add(row["rel_path"])
         if action == "recall":
             prefs = self.read("prefs", path, domain, limit=10, session=session)
@@ -1437,8 +1443,20 @@ class Memory:
                 ref = {
                     k: v[:180]
                     for k, v in r.items()
-                    if k in ("title", "reason", "url", "rel_path", "verified", "saved")
+                    if k
+                    in (
+                        "title",
+                        "reason",
+                        "url",
+                        "rel_path",
+                        "library_id",
+                        "verified",
+                        "saved",
+                    )
                 }
+                if "library_id" in ref:
+                    # The id opens the full item, and three results must fit the budget.
+                    del ref["rel_path"]
                 trial = dict(out, references=out["references"] + [ref])
                 if len(json.dumps(trial, ensure_ascii=False).encode()) < 950:
                     out = trial
