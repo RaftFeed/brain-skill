@@ -1,0 +1,22 @@
+[
+  {"query": "/brain capture \"cara benerin lock sqlite tadi\"", "should_trigger": true},
+  {"query": "simpen pelajaran dari bug tadi biar besok gak keulang lagi", "should_trigger": true},
+  {"query": "scan sesi codex sama claude aku 2 minggu terakhir, ada link atau pelajaran yang layak disimpan gak?", "should_trigger": true},
+  {"query": "lupain catatan memori yang bilang aku suka jawaban panjang", "should_trigger": true},
+  {"query": "what do you remember about my preferences across projects?", "should_trigger": true},
+  {"query": "rapihin catatan di AI-Brain, gabungin yang dobel sama tandain yang udah basi", "should_trigger": true},
+  {"query": "cariin tool atau website baru yang cocok buat minatku terus masukin ke discovery inbox", "should_trigger": true},
+  {"query": "undo the last memory change you made", "should_trigger": true},
+  {"query": "catatan yang sering kepake itu layak dijadiin aturan atau skill gak? coba evolve", "should_trigger": true},
+  {"query": "kenapa memori kamu bilang repo ini wajib pakai brave? sumbernya dari mana", "should_trigger": true},
+  {"query": "fix the memory leak in src/worker.js", "should_trigger": false},
+  {"query": "jelasin cara kerja otak manusia waktu tidur", "should_trigger": false},
+  {"query": "simpan file ini sebagai PDF di folder Downloads", "should_trigger": false},
+  {"query": "reels animasi scroll yang pernah aku save di instagram apa aja?", "should_trigger": false},
+  {"query": "bikin catatan rapat baru di Obsidian buat besok jam 9", "should_trigger": false},
+  {"query": "tambahin index di tabel notes sqlite biar query cepet", "should_trigger": false},
+  {"query": "update PROJECT_CONTEXT.md sebelum aku jeda dulu", "should_trigger": false},
+  {"query": "write a brainstorm list of names for my coffee shop", "should_trigger": false},
+  {"query": "commit perubahan ini terus push ke main", "should_trigger": false},
+  {"query": "catat posisi SOXL aku yang exit tadi di trade journal", "should_trigger": false}
+]
