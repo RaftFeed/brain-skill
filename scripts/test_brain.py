@@ -237,6 +237,17 @@ class TestTranscript(unittest.TestCase):
             self.assertIn("[TRUNCATED", out)
             self.assertIn("How do I fix X?", out)
 
+    def test_cli_read_survives_legacy_console_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sess = Path(tmp) / "s.jsonl"
+            line = {"type": "user", "message": {"role": "user", "content": "a \u2192 b \U0001f916 \ud83d"}}
+            sess.write_text(json.dumps(line) + "\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if k != "PYTHONUTF8"} | {"PYTHONIOENCODING": "cp1252"}
+            cmd = [sys.executable, str(SCRIPTS_DIR / "transcript.py"), "read", str(sess)]
+            out = subprocess.run(cmd, env=env, capture_output=True)
+            self.assertEqual(out.returncode, 0, out.stderr.decode("utf-8", "replace"))
+            self.assertIn("a \u2192 b \U0001f916", out.stdout.decode("utf-8"))
+
     def test_codex_antigravity_chunks_and_days_filter(self):
         import time
         import transcript

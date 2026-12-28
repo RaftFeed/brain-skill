@@ -224,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
     p_read.add_argument("--chunk-size", type=int, default=24000)
 
     args = parser.parse_args(argv)
+    # Windows pipes default to a legacy code page that cannot print arrows or emoji.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if args.cmd == "list":
         print(json.dumps(list_sessions(limit=args.limit, days=args.days), indent=2))
         return 0

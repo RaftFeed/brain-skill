@@ -107,6 +107,8 @@ Read the vault path from `vault` in `~/.agents/cache/brain-config.json`. If the 
 
 Leave out the number and draft. Write UTF-8 without Instagram links, reel codes or `reel:` ids, because saved-library scans vault notes for duplicates. Never write to `resources/saved-local/` or `visual-ref/`.
 
+The vault copy may be tracked by Git, so do not add it to the exclude file. `/brain` leaves it uncommitted. The vault repository's normal commit flow picks it up, so mention the change in the report.
+
 ## 5. Report and stop
 
 Show a short table with number, rating, title and `home:`. Offer the drafts. Apply a draft only after the user approves that item.
