@@ -8,7 +8,7 @@
 
 ## Entry points
 - Codex prompt-recall runs only under a reviewed UserPromptSubmit hook. Routine agent recall is redundant there. Other clients retain manual routing. Never trust hooks during automatic setup.
-- Agents write lessons themselves via brain_capture, at most one per task, on every client including Codex. CORE in scripts/memory.py is the source of that wording.
+- Agents write lessons themselves via brain_capture, at most one per task, on every client including Codex, and report each save in one closing line. CORE in scripts/memory.py is the source of that wording.
 - The separately trusted Codex task-stop handler is only a fallback. It uses fixed local technical labels from final responses. No extra inference, transcript scan or global writes. Deduplicate inside the normal writer transaction and respect forgotten items.
 - scripts/brain.py supplies stdio and JSON CLI. scripts/memory.py handles private state and projections. scripts/sources.py handles incremental imports.
 - scripts/brain_index.py remains the legacy vault indexer. It excludes private projections. scripts/transcript.py remains available for explicit inspection.
