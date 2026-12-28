@@ -77,8 +77,8 @@ def codex_instructions(text):
         )
         .replace("CLI fallback:", "Manual lookup only:")
         .replace(
-            "Silently capture useful lessons and public discoveries.",
-            "Brain Stop handles routine technical capture. Do not duplicate it manually. Explicit saves and curated public discoveries remain available.",
+            "Silently capture useful public discoveries.",
+            "Silently capture useful public discoveries. Brain Stop is only a fallback.",
         )
     )
 

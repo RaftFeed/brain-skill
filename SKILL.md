@@ -50,8 +50,8 @@ Saved Library cards are private references. Use a concrete task query in Indones
 
 Apply the [capture rubric](references/capture-rubric.md). Keep findings with `medium` or `high` usefulness. Skip routine edits, unsupported guesses and state already tracked in `PROJECT_CONTEXT.md`.
 
-- In Codex with the trusted task-stop hook, automatic capture evaluates the final response locally. Do not call MCP or CLI again for routine technical lessons. Do not add special markers or extra prose to trigger capture. Explicit user saves and curated public discoveries remain available.
-- On clients without this integration, save reusable lessons and public resources with `brain_capture`. Reuse the same canonical URL or the same kind and title within the workspace to avoid duplicates.
+- In Codex with the trusted task-stop hook, automatic capture evaluates the final response locally as a fallback. Still save the task lesson yourself as described below. Do not add special markers or extra prose to trigger capture. Explicit user saves and curated public discoveries remain available.
+- On every client, before the final reply of a task that fixed a non-obvious problem or where the user corrected you, save at most one lesson with `brain_capture`. Write the reason as one plain line under 240 characters: fix first, then cause and proof. Recall shows only the first 180. Save public resources the same way. Reuse the same canonical URL or the same kind and title within the workspace to avoid duplicates.
 - Record durable preferences from the user's own words with `brain_observe`. Preserve the session ID across retries. Ask only about preference conflicts or global changes, never for routine saves.
 - If MCP is unavailable, use the matching CLI action with JSON stdin. Reserve direct Markdown edits and legacy index commands for explicit vault work.
 
