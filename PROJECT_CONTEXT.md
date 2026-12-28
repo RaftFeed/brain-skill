@@ -19,6 +19,7 @@ The shared interpreter, `brain.db` and `brain-config.json` in `~/.agents/cache/`
 ## Setup & Verification
 - Unit tests: `python -m unittest discover -s scripts`. The folder must be named `brain`, because the spec test compares it with the skill name.
 - After changing `brain_index.py`, also run the saved-library and visual-ref tests.
+- Before deleting or renaming a script, search saved-library and visual-ref for imports of it, tests included. Saved-library tests can import modules that its running code does not.
 - Before a release: `python scripts/secret_scan.py .` in a clean worktree.
 
 ## Recent checkpoints
