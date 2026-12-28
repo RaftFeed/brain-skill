@@ -1,8 +1,10 @@
 """Release checks use only temporary homes and synthetic conversations."""
 
+import gzip
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -80,14 +82,25 @@ class Release(unittest.TestCase):
             )
             m.run("forget", ident=ident)
             slots = m.root / "backups"
+            slots.mkdir(exist_ok=True)
+            stale = slots / "2098-12-31.tmp"
+            stale.write_bytes(b"interrupted")
             with patch("memory.date") as clock:
                 for day in range(1, 9):
                     clock.today.return_value = date(2099, 1, day)
                     m.backup()
-            files = sorted(slots.glob("*.db"))
+            self.assertFalse(stale.exists())
+            files = sorted(slots.iterdir())
             self.assertEqual(
-                [p.stem for p in files], [f"2099-01-0{i}" for i in range(2, 9)]
+                [p.name for p in files],
+                [f"2099-01-0{i}.db.gz" for i in range(2, 8)] + ["2099-01-08.db"],
             )
+            unpacked = self.home / "unpacked.db"
+            unpacked.write_bytes(gzip.decompress(files[0].read_bytes()))
+            with closing(sqlite3.connect(unpacked)) as older:
+                self.assertEqual(
+                    older.execute("PRAGMA integrity_check").fetchone()[0], "ok"
+                )
             target = self.home / "restore"
             target.mkdir()
             shutil.copyfile(files[-1], target / "memory.db")

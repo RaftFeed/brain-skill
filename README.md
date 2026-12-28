@@ -16,7 +16,7 @@ See [setup and operations](references/local-memory.md) for SQLite, the MCP stdio
 
 ## Requirements
 
-- Python 3.12+ (pure standard library — zero external pip dependencies)
+- Python 3.12+ with SQLite 3.51.3+ and FTS5. The CLI uses only the standard library. The optional MCP server needs `mcp>=1.25,<2`
 - Optional: `@tobilu/qmd` (`--hybrid` semantic RRF), `gh` CLI (repo/gist shipping), `gitleaks` (git-history secret scan)
 
 ## Install

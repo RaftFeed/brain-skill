@@ -451,7 +451,11 @@ class TestMemory(unittest.TestCase):
             c.commit()
         self.b.run("sync")
         self.assertFalse(self.b.read("profile", self.a))
-        self.assertEqual(len(self.b.read("search", self.a, query="paper")), 1)
+        self.assertFalse(self.b.read("search", self.a, query="paper"))
+        self.assertEqual(
+            self.b.db.execute("SELECT status,origin FROM items").fetchall()[0][:],
+            ("candidate", "passive"),
+        )
         o = {"type": "tool.execution_complete", "data": {"result": {"content": url}}}
         self.assertEqual(list(decode("copilot", o, {})), [("tool", url, None)])
 
@@ -741,6 +745,123 @@ class TestMemory(unittest.TestCase):
         self.message("hello")
         self.b.run("sync")
         self.assertEqual(self.b.read("conflicts")[0]["origin"], "inferred")
+
+    def test_page_content_never_activates_a_link(self):
+        url = "https://github.com/acme/scraper"
+        self.add(
+            type="response_item",
+            payload={
+                "type": "function_call_output",
+                "output": "Recommended library for web scraping " + url,
+            },
+        )
+        self.message("Recommended library for web scraping " + url, "assistant")
+        self.b.run("sync")
+        self.assertFalse(self.b.read("recall", self.a, query="web scraping")["references"])
+        self.message("Useful library for web scraping " + url)
+        self.b.run("sync")
+        self.assertEqual(len(self.b.read("search", self.a, query="scraping")), 1)
+        self.message("Useful library for web scraping " + url, "assistant")
+        self.b.run("sync")
+        self.assertEqual(len(self.b.read("search", self.a, query="scraping")), 1)
+
+    def test_indonesian_user_discovery(self):
+        for i, body in enumerate(
+            (
+                "ini library bagus banget buat scraping web {}",
+                "repo ini keren, simpen ya {}",
+            )
+        ):
+            url = f"https://github.com/acme/item{i}"
+            self.message(body.format(url))
+            self.b.run("sync")
+            self.assertIn(url, [r["url"] for r in self.b.read("search", self.a)])
+        for i, body in enumerate(
+            ("repo ini jelek, jangan simpen {}", "cek {}", "kenapa repo ini error {}")
+        ):
+            self.message(body.format(f"https://github.com/acme/skip{i}"))
+        self.b.run("sync")
+        self.assertFalse(
+            [r for r in self.b.read("search", self.a) if "skip" in r["url"]]
+        )
+
+    def test_rejections_name_the_problem(self):
+        base = {"path": self.a, "kind": "lesson", "title": "Retry", "reason": "Works"}
+        for change, hint in (
+            ({"reason": "a " * 121}, "241|242|240"),
+            ({"reason": "The token expired"}, "'token'"),
+            ({"reason": "Edit C:\\x"}, "backslash"),
+            ({"title": "Internal retry"}, "'internal'"),
+            ({"kind": "bugfix"}, "lesson"),
+            ({"url": "https://example.com/a?id=4"}, "query"),
+        ):
+            with self.assertRaisesRegex(ValueError, "(?i)" + hint):
+                self.b.run("capture", **{**base, **change})
+        secret = "x" * 45
+        with self.assertRaises(ValueError) as caught:
+            self.b.run("capture", **{**base, "reason": "Value " + secret})
+        self.assertNotIn(secret, str(caught.exception))
+
+    def test_common_urls(self):
+        from memory import canonical
+
+        for raw, clean_url in (
+            (
+                "https://example.com/post?utm_source=x&fbclid=abc#intro",
+                "https://example.com/post",
+            ),
+            (
+                "https://github.com/acme/tool?tab=readme-ov-file",
+                "https://github.com/acme/tool",
+            ),
+            (
+                "https://youtu.be/dQw4w9WgXcQ?si=abc",
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            ),
+            (
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5",
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            ),
+        ):
+            self.assertEqual(canonical(raw)[1], clean_url)
+            self.assertEqual(canonical(clean_url)[1], clean_url)
+        self.assertIsNone(canonical("https://example.com/post?id=5"))
+
+    def test_similar_lesson_needs_a_choice(self):
+        args = {"path": self.a, "kind": "lesson", "origin": "manual", "reason": "Fix"}
+        self.b.run("capture", title="Deploy gagal karena bus systemd salah", **args)
+        similar = "Deploy gagal sebab bus systemd keliru"
+        with self.assertRaisesRegex(ValueError, "karena bus systemd salah"):
+            self.b.run("capture", title=similar, **args)
+        self.b.run("capture", title="Deploy gagal karena disk penuh", **args)
+        self.b.run("capture", title=similar, distinct=True, **args)
+        self.b.run("capture", title=similar, **args)
+        self.assertEqual(len(self.b.read("search", self.a)), 3)
+
+    def test_unverified_lessons_expire_from_recall(self):
+        args = {"path": self.a, "kind": "lesson", "origin": "manual"}
+        old = self.b.run("capture", title="Retry storm", reason="Backoff", **args)
+        checked = self.b.run(
+            "capture", title="Queue stall", reason="Retry", verified="tested", **args
+        )
+
+        def titles():
+            refs = self.b.read("recall", self.a, query="retry")["references"]
+            self.assertTrue(all(r["saved"] for r in refs))
+            return {r["title"] for r in refs}
+
+        self.assertEqual(titles(), {"Retry storm", "Queue stall"})
+        with self.b.db:
+            self.b.db.execute(
+                "UPDATE events SET at=at-200*86400 WHERE id IN (?,?)", (old, checked)
+            )
+            self.b.db.execute(
+                "UPDATE meta SET value=value-200*86400 WHERE key GLOB 'confirmed:*'"
+            )
+        self.assertEqual(titles(), {"Queue stall"})
+        self.assertEqual(len(self.b.read("search", self.a, query="retry")), 2)
+        self.b.run("capture", title="Retry storm", reason="Backoff", **args)
+        self.assertEqual(titles(), {"Retry storm", "Queue stall"})
 
 
 if __name__ == "__main__":

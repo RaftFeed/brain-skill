@@ -6,6 +6,7 @@ description: >
   the installed prompt hook or call brain_recall if no hook is installed.
   Capture reusable lessons and public sources silently.
 license: MIT
+compatibility: Requires Python 3.12+ with SQLite 3.51.3+ and FTS5. The optional MCP server needs the mcp package (>=1.25,<2).
 metadata:
   standard: agentskills.io/specification
   version: "3.0"
@@ -51,7 +52,7 @@ Saved Library cards are private references. Use a concrete task query in Indones
 Apply the [capture rubric](references/capture-rubric.md). Keep findings with `medium` or `high` usefulness. Skip routine edits, unsupported guesses and state already tracked in `PROJECT_CONTEXT.md`.
 
 - In Codex with the trusted task-stop hook, automatic capture evaluates the final response locally as a fallback. Still save the task lesson yourself as described below. Do not add special markers or extra prose to trigger capture. Explicit user saves and curated public discoveries remain available.
-- On every client, before the final reply of a task that fixed a non-obvious problem or where the user corrected you, save at most one lesson with `brain_capture`. Write the reason as one plain line under 240 characters: fix first, then cause and proof. Recall shows only the first 180. If one was saved, end the reply with one line: `Pelajaran disimpan: <title>`. Save public resources the same way. Reuse the same canonical URL or the same kind and title within the workspace to avoid duplicates.
+- On every client, before the final reply of a task that fixed a non-obvious problem or where the user corrected you, save at most one lesson with `brain_capture`. Write the reason as one plain line under 240 characters: fix first, then cause and proof. Recall shows only the first 180. Use relative paths, and avoid words such as token or password because they are refused. If a similar note is reported, reuse its exact title to update it, or set `distinct` when the lesson is really different. If one was saved, end the reply with one line: `Pelajaran disimpan: <title>`. Save public resources the same way. Reuse the same canonical URL or the same kind and title within the workspace to avoid duplicates.
 - Record durable preferences from the user's own words with `brain_observe`. Preserve the session ID across retries. Ask only about preference conflicts or global changes, never for routine saves.
 - If MCP is unavailable, use the matching CLI action with JSON stdin. Reserve direct Markdown edits and legacy index commands for explicit vault work.
 

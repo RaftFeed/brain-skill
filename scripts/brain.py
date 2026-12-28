@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Literal
 
-from memory import PRIVATE, RESTRICTED, Memory, atomic
+from memory import KINDS, LEVELS, PRIVATE, RESTRICTED, Memory, atomic
 from secret_scan import redact_text
 from sources import digest, workspace
 
@@ -281,13 +281,20 @@ def serve():
     @mcp.tool()
     def brain_capture(
         path: str,
-        kind: str,
+        kind: Literal[KINDS],
         title: str,
         reason: str,
         url: str = "",
-        verified: str = "mentioned",
+        verified: Literal[LEVELS] = "mentioned",
+        distinct: bool = False,
     ):
-        """Save a concise non-sensitive reusable lesson, decision, playbook, insight or public source."""
+        """Save one concise, non-sensitive, reusable lesson, decision, playbook, insight or public source.
+
+        title: up to 120 characters, names the problem. Reuse the exact title to update a note.
+        reason: one plain line up to 240 characters, fix first, then cause and proof.
+        Use relative paths. Words such as token or password, links and backslashes are refused.
+        distinct: true only when a similar note was reported and this one is really different.
+        """
         return call(
             "capture",
             path=path,
@@ -297,6 +304,7 @@ def serve():
             url=url,
             verified=verified,
             origin="manual",
+            distinct=distinct,
         )
 
     @mcp.tool()
@@ -379,8 +387,16 @@ def main():
         sys.stdin.buffer.read()
         background()
         return
-    params = json.loads(sys.stdin.buffer.read() if args.params == "-" else args.params)
-    result = call(args.action, **params)
+    try:
+        params = json.loads(
+            sys.stdin.buffer.read() if args.params == "-" else args.params
+        )
+        result = call(args.action, **params)
+    except (ValueError, TypeError) as exc:
+        if isinstance(exc, json.JSONDecodeError):
+            exc = "Expected one JSON object, for example {\"path\": \"C:/repo\"}"
+        print(f"brain {args.action}: {exc}", file=sys.stderr)
+        sys.exit(1)
     if args.action == "recall":
         sys.stdout.buffer.write(
             json.dumps(result, ensure_ascii=False).encode("utf8") + b"\n"
