@@ -1567,7 +1567,7 @@ class Memory:
                         )
                     if not scope:
                         raise ValueError(
-                            "Absolute workspace or explicit scope required"
+                            "path: expected the absolute root folder of the workspace, not a note name"
                         )
                     if action == "observe":
                         if params.pop("session_only", False):

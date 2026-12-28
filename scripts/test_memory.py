@@ -793,6 +793,7 @@ class TestMemory(unittest.TestCase):
             ({"reason": "Edit C:\\x"}, "backslash"),
             ({"title": "Internal retry"}, "'internal'"),
             ({"kind": "bugfix"}, "lesson"),
+            ({"path": "lessons/retry"}, "absolute root folder"),
             ({"url": "https://example.com/a?id=4"}, "query"),
         ):
             with self.assertRaisesRegex(ValueError, "(?i)" + hint):

@@ -24,6 +24,7 @@ Usefulness and Rarity are independent: a common technique can be `high` usefulne
 2. If `gitleaks` is installed, also run `gitleaks dir <publish_folder>` (and `gitleaks git <publish_folder>` if git history exists). Without `gitleaks`, publish from a fresh `git init`.
 3. Manually inspect for client names, private hostnames, personal data, or third-party license conflicts.
 4. Present an **exact release manifest** (destination repo/platform, public/private visibility, file list, tagline) and wait for an explicit **`yes`**.
+5. Do not save the destination URL to memory until publishing succeeded and the page opens.
 
 ## 4. Ship Channels (Use Available Tools, Never Auto-Post Socials)
 - **GitHub Repo / Gist:** `gh repo create` / `gh gist create` with description and topics.

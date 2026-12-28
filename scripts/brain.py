@@ -32,7 +32,10 @@ def call(action, **params):
 
 
 def brain_recall(path: str, query: str = "", domain: str = "", session: str = ""):
-    """Recall scoped evidence. Skip routine calls when a prompt hook already handles recall."""
+    """Recall scoped evidence. Skip routine calls when a prompt hook already handles recall.
+
+    path: absolute root folder of the current repository or workspace.
+    """
     return call("recall", path=path, query=query, domain=domain, session=session)
 
 
@@ -290,9 +293,13 @@ def serve():
     ):
         """Save one concise, non-sensitive, reusable lesson, decision, playbook, insight or public source.
 
+        path: absolute root folder of the current repository or workspace. It is not a note name or a subfolder.
         title: up to 120 characters, names the problem. Reuse the exact title to update a note.
         reason: one plain line up to 240 characters, fix first, then cause and proof.
         Use relative paths. Words such as token or password, links and backslashes are refused.
+        url: only a public page you opened in this session. Never a planned, guessed or unpublished address.
+        verified: mentioned when you did not check it yourself, including results the user reported.
+        abstract or read for a source you opened. tested only when you ran the check in this session.
         distinct: true only when a similar note was reported and this one is really different.
         """
         return call(
@@ -340,7 +347,12 @@ def serve():
         url: str,
         verified: Literal["abstract", "read", "tested"],
     ):
-        """Only on explicit discovery request, record a public source checked by the calling agent."""
+        """Only on explicit discovery request, record a public source checked by the calling agent.
+
+        path: absolute root folder of the current repository or workspace.
+        url: a public page you opened in this session. Never a planned, guessed or unpublished address.
+        verified: abstract or read for what you opened, tested only when you ran it in this session.
+        """
         return call(
             "discover",
             path=path,
