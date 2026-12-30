@@ -1,13 +1,14 @@
 # brain
 
-An agent skill for saving things on purpose. `/brain save` keeps a reel, a link or an important fact you picked. `/brain` reads the session, rates each finding, writes it to `LOOT.md` with a ready-to-paste draft, and stops.
+An agent skill for saving things on purpose and finding them again. `/brain <topic>` searches your saved reels and your loot together. `/brain save` keeps a reel, a link or an important fact you picked. `/brain` reads the session, rates each finding, writes it to `LOOT.md` with a ready-to-paste draft, and stops.
 
-Nothing runs in the background: no server, no hooks, no automatic recall.
+Nothing runs in the background: no server, no hooks, no automatic recall. Lookups run only when you ask.
 
 ## Use
 
 ```
 /brain                capture this session
+/brain landing page animation   look it up in saved reels and loot
 /brain save <reel url>    note why a reel matters in saved-library
 /brain save "the ffmpeg fix"   save one fact or link
 /brain --list         list past Claude Code, Codex and Antigravity sessions
@@ -17,7 +18,7 @@ Nothing runs in the background: no server, no hooks, no automatic recall.
 /brain ship 3         prepare finding 3 for publication, after your approval
 ```
 
-Each finding names a `home:`, such as `AGENTS.md` or a test, and carries a draft for it. You decide which drafts are applied. High findings and facts you save yourself are also copied to a `LOOT.md` in your notes vault. Saving reels needs the saved-library companion skill.
+Each finding names a `home:`, such as `AGENTS.md` or a test, and carries a draft for it. You decide which drafts are applied. High findings and facts you save yourself are also copied to a `LOOT.md` in your notes vault. Saving and finding reels needs the saved-library companion skill.
 
 `LOOT.md` is kept out of commits through Git's local exclude file.
 

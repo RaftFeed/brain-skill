@@ -2,7 +2,7 @@
 
 ## Locked Decisions
 - `/brain` runs only when asked. No MCP server, hooks, recall, automatic capture, background work or generated summaries. An audit of real sessions found almost no reuse from the automatic version, so do not bring it back without new evidence.
-- Saving is active: the user names a reel, link or fact with `/brain save`, or asks for a session scan. Agents never save or read back entries on their own.
+- Saving is active: the user names a reel, link or fact with `/brain save`, or asks for a session scan. `/brain <topic>` reads saved-library and `LOOT.md` together. Agents never save or read back entries on their own.
 - Reels stay in saved-library. `/brain save` adds a note to the item and never writes a second vault card, because IG Sync owns `resources/saved-local/`.
 - The skill is instructions first. Add a script only when an agent cannot do the step reliably itself.
 - Findings go to `LOOT.md` in the main checkout. High findings, and facts or links saved with `/brain save`, are also copied to `LOOT.md` in the vault. Drafts are applied only after per-item approval.
@@ -25,5 +25,6 @@ The shared interpreter, `brain.db` and `brain-config.json` in `~/.agents/cache/`
 - Before a release: `python scripts/secret_scan.py .` in a clean worktree.
 
 ## Recent checkpoints
+- 4.2 made `/brain <topic>` a lookup across saved-library and `LOOT.md`. Saving one thing now needs `/brain save`.
 - 4.1 added `/brain save` for reels, links and facts, and removed stale recall instructions from the installed saved-library skill.
 - 4.0 turned the background memory system into an on-demand harvest skill adapted from hamgarian/loot-skill.
